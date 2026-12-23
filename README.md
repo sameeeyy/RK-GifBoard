@@ -1,10 +1,10 @@
-# RK Studio
+# RK GifBoard
 
-[![CI](https://github.com/sameeeyy/RK-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/sameeeyy/RK-Studio/actions/workflows/ci.yml)
+[![CI](https://github.com/sameeeyy/RK-GifBoard/actions/workflows/ci.yml/badge.svg)](https://github.com/sameeeyy/RK-GifBoard/actions/workflows/ci.yml)
 
 Créez et envoyez des images et des animations sur l'écran du clavier **Royal Kludge RK S98** (version française, branché en USB).
 
-RK Studio remplace la partie « écran » du logiciel RK. Les touches, les macros et l'éclairage restent dans le logiciel RK.
+L'application de ce dépôt s'appelle **RK Studio**. Elle remplace la partie « écran » du logiciel RK. Les touches, les macros et l'éclairage restent dans le logiciel RK.
 
 Projet indépendant, sans lien avec Royal Kludge.
 
@@ -13,8 +13,8 @@ Projet indépendant, sans lien avec Royal Kludge.
 Il faut Windows, [Python 3.13](https://www.python.org/downloads/) ou plus récent, et Git.
 
 ```powershell
-git clone https://github.com/sameeeyy/RK-Studio.git
-cd RK-Studio
+git clone https://github.com/sameeeyy/RK-GifBoard.git
+cd RK-GifBoard
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m rk_studio
@@ -94,3 +94,7 @@ Après l'installation ci-dessus :
 | `tests` | tests, rangés comme le code |
 | `packaging` | icône et construction du programme Windows |
 | `docs` | [conception et protocole](docs/conception.md), [plan de réalisation](docs/plan-de-realisation.md) |
+
+## Licence
+
+[MIT](LICENSE)
