@@ -1,7 +1,7 @@
 import pytest
 
-from rk_studio.providers import ContentFilter, Klipy
-from rk_studio.settings import KeyStore, Settings
+from rk_gifboard.providers import ContentFilter, Klipy
+from rk_gifboard.settings import KeyStore, Settings
 
 
 class Backend:
@@ -56,3 +56,15 @@ def test_damaged_file_gives_defaults(tmp_path, content):
     (tmp_path / "s.json").write_text(content)
     settings = Settings(tmp_path / "s.json", KeyStore(Backend()))
     assert (settings.provider, settings.content) == ("giphy", ContentFilter.FAMILY)
+
+
+def test_a_key_saved_by_rk_studio_is_still_used_then_replaced_and_forgotten():
+    backend = Backend()
+    backend.values["RK Studio", "giphy"] = "ancienne"
+    keys = KeyStore(backend)
+    assert keys.get("giphy") == "ancienne"
+    keys.set("giphy", "nouvelle")
+    assert keys.get("giphy") == "nouvelle"
+    keys.forget("giphy")
+    assert keys.get("giphy") is None
+    assert backend.values == {}

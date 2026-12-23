@@ -2,7 +2,7 @@
 
 import sys
 
-from rk_studio.ui.app import main
+from rk_gifboard.ui.app import main
 
 arguments = sys.argv[1:]
 # Un fichier glissé sur l'icône du programme arrive comme argument.

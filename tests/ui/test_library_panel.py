@@ -1,10 +1,10 @@
 import pytest
 from PIL import Image
 
-from rk_studio.library.store import LibraryStore
-from rk_studio.media.animation import Animation, Edit, Frame, Origin
-from rk_studio.providers import GifResult, ProviderError
-from rk_studio.ui.library_panel import LibraryPanel
+from rk_gifboard.library.store import LibraryStore
+from rk_gifboard.media.animation import Animation, Edit, Frame, Origin
+from rk_gifboard.providers import GifResult, ProviderError
+from rk_gifboard.ui.library_panel import LibraryPanel
 from tests.ui.test_gif_search import gif_bytes
 
 CLIP = Animation((Frame(Image.new("RGB", (320, 172), "red"), 500),), "a")

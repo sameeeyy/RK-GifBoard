@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from rk_studio.protocol.packets import (
+from rk_gifboard.protocol.packets import (
     Ack,
     AnimState,
     animation_packet,

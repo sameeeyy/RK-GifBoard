@@ -2,9 +2,9 @@ import pytest
 from keyring.errors import KeyringError
 from PySide6.QtWidgets import QLineEdit
 
-from rk_studio.providers import ContentFilter
-from rk_studio.settings import KeyStore, Settings
-from rk_studio.ui.settings_dialog import SettingsDialog
+from rk_gifboard.providers import ContentFilter
+from rk_gifboard.settings import KeyStore, Settings
+from rk_gifboard.ui.settings_dialog import SettingsDialog
 from tests.test_settings import Backend
 
 

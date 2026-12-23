@@ -18,7 +18,7 @@ def test_card(index: int = 0, count: int = 1) -> Image.Image:
     """Avec plusieurs images, un numéro et un curseur permettent de vérifier l'ordre et la vitesse."""
     image = Image.new("RGB", SCREEN_SIZE, (16, 18, 28))
     draw = ImageDraw.Draw(image)
-    draw.text((160, 24), "RK Studio", font=_font(30), fill="white", anchor="mm")
+    draw.text((160, 24), "RK GifBoard", font=_font(30), fill="white", anchor="mm")
     for i, (label, color) in enumerate(_SQUARES):
         left = 35 + i * 90
         draw.rectangle((left, 56, left + 69, 125), fill=color)

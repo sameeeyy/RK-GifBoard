@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from rk_studio.providers import ProviderError, download_gif
+from rk_gifboard.providers import ProviderError, download_gif
 
 GIF = b"GIF89a" + bytes(5000)
 

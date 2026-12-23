@@ -4,9 +4,9 @@ import pytest
 from PIL import Image
 from PySide6.QtCore import Qt
 
-from rk_studio.media.animation import Origin
-from rk_studio.providers import GifPage, GifResult, ProviderError
-from rk_studio.ui.gif_search import GifSearchPanel
+from rk_gifboard.media.animation import Origin
+from rk_gifboard.providers import GifPage, GifResult, ProviderError
+from rk_gifboard.ui.gif_search import GifSearchPanel
 
 
 def gif_bytes():

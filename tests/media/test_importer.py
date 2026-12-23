@@ -4,7 +4,7 @@ import av
 import pytest
 from PIL import Image
 
-from rk_studio.media.importer import MediaError, load_media
+from rk_gifboard.media.importer import MediaError, load_media
 
 
 def gif(path, frames, durations, **options):
@@ -118,14 +118,14 @@ def test_moving_gif_keeps_its_full_resolution(tmp_path):
 
 
 def test_very_heavy_gif_is_reduced_to_protect_memory(tmp_path, monkeypatch):
-    monkeypatch.setattr("rk_studio.media.importer.MAX_MEMORY", 4 * 600 * 450 * 3)
+    monkeypatch.setattr("rk_gifboard.media.importer.MAX_MEMORY", 4 * 600 * 450 * 3)
     path = gif(tmp_path / "a.gif", many(4, (1200, 900)), 100)
     (size,) = {f.image.size for f in load_media(path).frames}
     assert size == (600, 450)
 
 
 def test_reduction_never_goes_below_the_screen(tmp_path, monkeypatch):
-    monkeypatch.setattr("rk_studio.media.importer.MAX_MEMORY", 1)
+    monkeypatch.setattr("rk_gifboard.media.importer.MAX_MEMORY", 1)
     path = gif(tmp_path / "a.gif", many(4, (1200, 900)), 100)
     (size,) = {f.image.size for f in load_media(path).frames}
     assert size[0] >= 480 and size[1] >= 258

@@ -13,7 +13,8 @@ from .providers import PROVIDERS, ContentFilter, GifProvider
 
 log = logging.getLogger(__name__)
 
-_SERVICE = "RK Studio"
+_SERVICE = "RK GifBoard"
+_OLD_SERVICE = "RK Studio"  # ancien nom du programme : ses clés restent valables
 
 
 class Backend(Protocol):
@@ -28,7 +29,8 @@ class KeyStore:
 
     def get(self, provider: str) -> str | None:
         try:
-            return self._backend.get_password(_SERVICE, provider)
+            key = self._backend.get_password(_SERVICE, provider)
+            return self._backend.get_password(_OLD_SERVICE, provider) if key is None else key
         except KeyringError:
             log.warning("Gestionnaire d'identification indisponible")
             return None
@@ -37,8 +39,11 @@ class KeyStore:
         self._backend.set_password(_SERVICE, provider, key)
 
     def forget(self, provider: str) -> None:
-        if self.get(provider) is not None:
-            self._backend.delete_password(_SERVICE, provider)
+        if self.get(provider) is None:
+            return
+        for service in (_SERVICE, _OLD_SERVICE):
+            if self._backend.get_password(service, provider) is not None:
+                self._backend.delete_password(service, provider)
 
 
 class Settings:

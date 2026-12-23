@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from rk_studio.media.convert import from_rgb565, to_rgb565
+from rk_gifboard.media.convert import from_rgb565, to_rgb565
 
 
 @pytest.mark.parametrize(

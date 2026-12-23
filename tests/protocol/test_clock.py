@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from rk_studio.protocol.clock import send_time
-from rk_studio.protocol.transport import FakeTransport
+from rk_gifboard.protocol.clock import send_time
+from rk_gifboard.protocol.transport import FakeTransport
 
 
 def test_sends_exactly_one_time_packet():

@@ -4,7 +4,7 @@
 
 Créez et envoyez des images et des animations sur l'écran du clavier **Royal Kludge RK S98** (version française, branché en USB).
 
-L'application de ce dépôt s'appelle **RK Studio**. Elle remplace la partie « écran » du logiciel RK. Les touches, les macros et l'éclairage restent dans le logiciel RK.
+RK GifBoard remplace la partie « écran » du logiciel RK. Les touches, les macros et l'éclairage restent dans le logiciel RK.
 
 Projet indépendant, sans lien avec Royal Kludge.
 
@@ -17,7 +17,7 @@ git clone https://github.com/sameeeyy/RK-GifBoard.git
 cd RK-GifBoard
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m rk_studio
+.\.venv\Scripts\python.exe -m rk_gifboard
 ```
 
 Pour obtenir un programme Windows qui s'ouvre sans Python :
@@ -26,7 +26,7 @@ Pour obtenir un programme Windows qui s'ouvre sans Python :
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
-Il est créé dans `dist\RK Studio\RK Studio.exe`. Il a besoin de tout le dossier `RK Studio` : si vous le déplacez, déplacez le dossier entier.
+Il est créé dans `dist\RK GifBoard\RK GifBoard.exe`. Il a besoin de tout le dossier `RK GifBoard` : si vous le déplacez, déplacez le dossier entier.
 
 ## Utiliser
 
@@ -57,12 +57,14 @@ Rien n'est envoyé au clavier sans un clic de votre part.
 - Pendant un envoi, la molette du clavier ne répond pas.
 - L'animation déjà présente sur le clavier est remplacée. Elle ne peut pas être relue.
 - Chaque envoi use probablement un peu la mémoire du clavier. Évitez les envois inutiles.
-- Le risque est faible, mais pas nul. RK Studio ne touche jamais au firmware.
+- Le risque est faible, mais pas nul. RK GifBoard ne touche jamais au firmware.
 - On ne sait pas encore ce que l'écran affiche après un envoi annulé.
 
 ## Où sont mes données ?
 
-Dans `%LOCALAPPDATA%\RK Studio` : bibliothèque, réglages, compteur d'envois et journal des erreurs. La clé de recherche n'y est jamais écrite.
+Dans `%LOCALAPPDATA%\RK GifBoard` : bibliothèque, réglages, compteur d'envois et journal des erreurs. La clé de recherche n'y est jamais écrite.
+
+Le programme s'appelait RK Studio. Au premier lancement, RK GifBoard copie les données de `%LOCALAPPDATA%\RK Studio` et retrouve votre clé. L'ancien dossier n'est pas modifié : vous pouvez le supprimer ensuite.
 
 ## Pour développer
 
@@ -71,26 +73,26 @@ Après l'installation ci-dessus :
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -n 4
 .\.venv\Scripts\python.exe -m pre_commit run --all-files
-.\.venv\Scripts\python.exe -m rk_studio --simulation
+.\.venv\Scripts\python.exe -m rk_gifboard --simulation
 ```
 
 - `pre_commit` vérifie le style et la sécurité du code avec Ruff, et cherche les secrets avec detect-secrets. `python -m pre_commit install` le lance à chaque commit.
 - GitHub Actions refait ces contrôles et les tests à chaque envoi sur `main` et à chaque pull request.
-- `python -m rk_studio` ouvre la fenêtre ; `--simulation` utilise un faux clavier et n'envoie rien.
-- `python -m rk_studio status` affiche l'état du clavier sans rien envoyer.
-- `python -m rk_studio send-test` simule l'envoi d'une image de test ; `--real` l'envoie vraiment, après confirmation.
+- `python -m rk_gifboard` ouvre la fenêtre ; `--simulation` utilise un faux clavier et n'envoie rien.
+- `python -m rk_gifboard status` affiche l'état du clavier sans rien envoyer.
+- `python -m rk_gifboard send-test` simule l'envoi d'une image de test ; `--real` l'envoie vraiment, après confirmation.
 - Les tests n'utilisent jamais le vrai clavier.
 
 ## Organisation du projet
 
 | Dossier | Contenu |
 |---|---|
-| `rk_studio/protocol` | paquets, liaison USB et envoi au clavier |
-| `rk_studio/media` | ouverture et conversion des images et vidéos |
-| `rk_studio/themes` | animations intégrées |
-| `rk_studio/providers` | recherche sur GIPHY et KLIPY |
-| `rk_studio/library` | animations gardées sur le disque |
-| `rk_studio/ui` | fenêtre et pages |
+| `rk_gifboard/protocol` | paquets, liaison USB et envoi au clavier |
+| `rk_gifboard/media` | ouverture et conversion des images et vidéos |
+| `rk_gifboard/themes` | animations intégrées |
+| `rk_gifboard/providers` | recherche sur GIPHY et KLIPY |
+| `rk_gifboard/library` | animations gardées sur le disque |
+| `rk_gifboard/ui` | fenêtre et pages |
 | `tests` | tests, rangés comme le code |
 | `packaging` | icône et construction du programme Windows |
 | `docs` | [conception et protocole](docs/conception.md), [plan de réalisation](docs/plan-de-realisation.md) |

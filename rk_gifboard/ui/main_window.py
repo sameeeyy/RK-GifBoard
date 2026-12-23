@@ -112,7 +112,7 @@ class MainWindow(QMainWindow):
         self._sending_since = 0.0
         self._closing = False
 
-        self.setWindowTitle("RK Studio")
+        self.setWindowTitle("RK GifBoard")
         self.setAcceptDrops(True)
         self.setMinimumSize(1000, 740)
         self._build()
@@ -146,7 +146,7 @@ class MainWindow(QMainWindow):
     # --- Construction ---
 
     def _build(self) -> None:
-        title = QLabel("RK Studio", objectName="title")
+        title = QLabel("RK GifBoard", objectName="title")
         self.device_label = QLabel(objectName="muted")
         self.time_button = QPushButton("Mettre à l'heure")
         self.time_button.setToolTip("Envoie l'heure et le volume de Windows au clavier")
@@ -512,7 +512,7 @@ class MainWindow(QMainWindow):
         clip, selection = self.clip, self._selection
         if selection.status == "unknown_version" and not self._confirm(
             "Version inconnue",
-            f"Ce clavier a la version {selection.device.version:04X}, jamais essayée avec RK Studio. "
+            f"Ce clavier a la version {selection.device.version:04X}, jamais essayée avec RK GifBoard. "
             "L'envoi pourrait mal se passer. Envoyer quand même ?",
         ):
             return
@@ -599,7 +599,7 @@ class MainWindow(QMainWindow):
             return
         event.ignore()
         if not self._closing and self._confirm(
-            "Envoi en cours", "Un envoi est en cours. L'annuler proprement, puis fermer RK Studio ?"
+            "Envoi en cours", "Un envoi est en cours. L'annuler proprement, puis fermer RK GifBoard ?"
         ):
             self._closing = True
             self._cancel()

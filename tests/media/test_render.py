@@ -3,7 +3,7 @@ from itertools import pairwise
 import pytest
 from PIL import Image
 
-from rk_studio.media.animation import Animation, ColorAdjust, Edit, Frame, TextLayer, crop_for, fill_zoom, render
+from rk_gifboard.media.animation import Animation, ColorAdjust, Edit, Frame, TextLayer, crop_for, fill_zoom, render
 
 
 def clip(*durations, size=(320, 172)):

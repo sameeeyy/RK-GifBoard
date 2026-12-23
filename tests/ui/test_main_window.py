@@ -8,16 +8,16 @@ from PIL import Image
 from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import QDropEvent
 
-import rk_studio
-from rk_studio.history import UploadHistory
-from rk_studio.library.store import LibraryStore
-from rk_studio.media.animation import Animation, Frame
-from rk_studio.protocol.discovery import DeviceInfo, Selection
-from rk_studio.protocol.transport import FakeTransport, accept, reject
-from rk_studio.settings import KeyStore, Settings
-from rk_studio.ui.cards import plain_tooltip
-from rk_studio.ui.main_window import MainWindow
-from rk_studio.ui.upload_controller import UploadController
+import rk_gifboard
+from rk_gifboard.history import UploadHistory
+from rk_gifboard.library.store import LibraryStore
+from rk_gifboard.media.animation import Animation, Frame
+from rk_gifboard.protocol.discovery import DeviceInfo, Selection
+from rk_gifboard.protocol.transport import FakeTransport, accept, reject
+from rk_gifboard.settings import KeyStore, Settings
+from rk_gifboard.ui.cards import plain_tooltip
+from rk_gifboard.ui.main_window import MainWindow
+from rk_gifboard.ui.upload_controller import UploadController
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 
@@ -258,7 +258,7 @@ def test_time_button_sends_one_packet(bench):
 
 
 def test_ui_and_media_do_not_know_the_packets():
-    root = Path(rk_studio.__file__).parent
+    root = Path(rk_gifboard.__file__).parent
     for path in [*root.glob("ui/*.py"), *root.glob("media/*.py")]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom):

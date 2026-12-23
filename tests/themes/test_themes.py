@@ -4,7 +4,7 @@ from itertools import pairwise
 import pytest
 from PIL import ImageChops, ImageStat
 
-from rk_studio.themes import THEMES
+from rk_gifboard.themes import THEMES
 
 
 @cache

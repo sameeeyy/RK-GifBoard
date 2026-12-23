@@ -1,6 +1,6 @@
 import pytest
 
-from rk_studio.protocol.transport import (
+from rk_gifboard.protocol.transport import (
     DeviceGone,
     FakeTransport,
     ForbiddenReport,
@@ -9,7 +9,7 @@ from rk_studio.protocol.transport import (
     reject,
     silent,
 )
-from rk_studio.protocol.upload import UploadFailed, UploadSession
+from rk_gifboard.protocol.upload import UploadFailed, UploadSession
 
 FRAME = bytes(110080)
 START, CANCEL, END_OK = 0x40, 0x80, 0x00

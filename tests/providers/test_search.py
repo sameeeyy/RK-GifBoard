@@ -4,7 +4,7 @@ import logging
 import httpx
 import pytest
 
-from rk_studio.providers import ContentFilter, GifResult, Giphy, Klipy, ProviderError
+from rk_gifboard.providers import ContentFilter, GifResult, Giphy, Klipy, ProviderError
 
 KEY = "cle-tres-secrete"
 

@@ -11,6 +11,6 @@ from .providers import MAX_GIF_BYTES, GifResult, download_gif
 
 def open_online(result: GifResult, provider: str, fetch: Callable[[str, int], bytes]) -> Animation:
     # Dossier temporaire effacé aussitôt : les services interdisent de garder une copie.
-    with tempfile.TemporaryDirectory(prefix="rk-studio-") as folder:
+    with tempfile.TemporaryDirectory(prefix="rk-gifboard-") as folder:
         path = download_gif(result.gif_url, Path(folder) / "gif.gif", MAX_GIF_BYTES, fetch=fetch)
         return Animation(load_media(path).frames, result.title, Origin(provider, result.id))

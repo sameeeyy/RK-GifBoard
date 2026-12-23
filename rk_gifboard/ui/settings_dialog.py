@@ -94,7 +94,7 @@ class SettingsDialog(QDialog):
         try:
             self._settings.save(self.provider.currentData(), _LEVELS[self.content.currentText()], self.key.text())
         except (KeyringError, OSError):
-            self.note.setText("Enregistrement refusé par Windows. Redémarrez RK Studio et réessayez.")
+            self.note.setText("Enregistrement refusé par Windows. Redémarrez RK GifBoard et réessayez.")
             return
         self.key.clear()
         self.changed = True

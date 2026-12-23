@@ -84,7 +84,7 @@ mémoire restent à 0.
 
 ## Écarts de l'ancien prototype
 
-Le prototype a été supprimé une fois RK Studio terminé. Cette partie reste utile pour comprendre ses échecs.
+Le prototype a été supprimé une fois RK GifBoard terminé. Cette partie reste utile pour comprendre ses échecs.
 
 Le prototype `rk_s98_daemon` est réutilisé pour l'énumération HID et le rendu, mais son protocole doit être corrigé :
 
@@ -159,7 +159,7 @@ Python + PySide6 est une proposition.
 ## Interface
 
     +--------------------------------------------------------------+
-    | RK Studio                         * S98 FR branché (USB)     |
+    | RK GifBoard                       * S98 FR branché (USB)     |
     +-------------+------------------------------------------------+
     | Bibliothèque|        +------------------------------+        |
     | Thèmes      |        |       aperçu 320 x 172       |        |
@@ -232,7 +232,7 @@ Bibliothèque HID, format des projets, nombre et style des premiers thèmes, out
 - **Accusés** : la file est vidée avant chaque envoi, car un accusé déjà en attente ne peut pas répondre au paquet suivant.
 - **Fin sans réponse** : après l'état 0, l'état 2 n'est jamais envoyé, car l'animation est peut-être déjà validée.
 - **Échec d'écriture USB** : traité comme un débranchement. L'envoi s'arrête, sans reprise.
-- **Un seul programme** : un nom réservé dans Windows empêche deux RK Studio d'écrire en même temps.
+- **Un seul programme** : un nom réservé dans Windows empêche deux RK GifBoard d'écrire en même temps.
 - **Rythme régulier** : une animation déjà lente garde ses images d'origine. En rajouter coûterait 13 s d'envoi chacune.
 - **Vidéos** : une image est lue toutes les 180 ms, la vitesse maximale de l'écran.
 - **Découpe** : elle se fait par image sur la pellicule, à la demande de l'utilisateur, et non en secondes.

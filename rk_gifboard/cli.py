@@ -29,7 +29,7 @@ def _frame_count(text: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="rk_studio", description="Outils pour l'écran du RK S98")
+    parser = argparse.ArgumentParser(prog="rk_gifboard", description="Outils pour l'écran du RK S98")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="affiche l'état du clavier, sans rien envoyer")
     send = commands.add_parser("send-test", help="envoie une image de test (simulation par défaut)")

@@ -1,5 +1,7 @@
 # RK Studio Implementation Plan
 
+> Historical document: RK Studio is now called RK GifBoard, and the `rk_studio` package is now `rk_gifboard`.
+
 > Document historique : ce plan est réalisé. Le prototype `rk_s98_daemon` qu'il cite a été supprimé ; il reste
 > visible dans le premier commit Git.
 

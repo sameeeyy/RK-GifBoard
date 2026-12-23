@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from rk_studio.protocol.discovery import DeviceInfo, select_device
+from rk_gifboard.protocol.discovery import DeviceInfo, select_device
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 DONGLE = replace(S98, path=b"dongle", pid=0x0150, feature_len=0)

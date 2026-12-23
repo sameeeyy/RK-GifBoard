@@ -2,9 +2,9 @@ import os
 
 import pytest
 
-from rk_studio.protocol.discovery import DeviceInfo
-from rk_studio.protocol.packets import AnimState, animation_packet
-from rk_studio.protocol.transport import DeviceGone, ForbiddenReport, HidTransport
+from rk_gifboard.protocol.discovery import DeviceInfo
+from rk_gifboard.protocol.packets import AnimState, animation_packet
+from rk_gifboard.protocol.transport import DeviceGone, ForbiddenReport, HidTransport
 
 DEVICE = DeviceInfo(b"s98-%d" % os.getpid(), 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 PACKET = animation_packet(AnimState.START, 1, 0)

@@ -42,7 +42,8 @@ class HidTransport:
 
     def __init__(self, device: DeviceInfo, open_handle: Callable[[], "hid.device"] | None = None):
         try:
-            # Un second RK Studio ne doit pas écrire en même temps.
+            # Un second RK GifBoard ne doit pas écrire en même temps.
+            # Le nom reste celui de RK Studio, l'ancien nom du programme, pour l'exclure aussi.
             self._lock = SingleUse(f"RK Studio {hashlib.sha256(device.path).hexdigest()}")
         except OSError as error:
             raise DeviceGone("clavier déjà utilisé") from error

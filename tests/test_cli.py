@@ -4,9 +4,9 @@ from dataclasses import replace
 import pytest
 from PIL import Image
 
-from rk_studio.cli import main
-from rk_studio.protocol.discovery import DeviceInfo
-from rk_studio.protocol.transport import DeviceGone, FakeTransport, reject
+from rk_gifboard.cli import main
+from rk_gifboard.protocol.discovery import DeviceInfo
+from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, reject
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 
@@ -102,7 +102,7 @@ def test_real_send_after_confirmation(bench):
 
 def test_real_send_reports_packets_and_average_times(bench, monkeypatch):
     now = [0.0]
-    monkeypatch.setattr("rk_studio.cli.time.perf_counter", lambda: now[0])
+    monkeypatch.setattr("rk_gifboard.cli.time.perf_counter", lambda: now[0])
 
     class Slow(FakeTransport):
         def send(self, report):

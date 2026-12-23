@@ -5,9 +5,9 @@ from PIL import Image
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QPushButton
 
-from rk_studio.media.animation import Animation, Frame
-from rk_studio.ui.editor import EditorPanel
-from rk_studio.ui.preview import FilmStrip
+from rk_gifboard.media.animation import Animation, Frame
+from rk_gifboard.ui.editor import EditorPanel
+from rk_gifboard.ui.preview import FilmStrip
 
 
 def movie(count, duration=1000):

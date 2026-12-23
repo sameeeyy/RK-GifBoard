@@ -3,9 +3,9 @@ import threading
 import pytest
 from PIL import Image
 
-from rk_studio.protocol.discovery import DeviceInfo, Selection
-from rk_studio.protocol.transport import DeviceGone, FakeTransport, accept, reject
-from rk_studio.ui.upload_controller import UploadController
+from rk_gifboard.protocol.discovery import DeviceInfo, Selection
+from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, accept, reject
+from rk_gifboard.ui.upload_controller import UploadController
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 IMAGES = (Image.new("RGB", (320, 172), "red"),)

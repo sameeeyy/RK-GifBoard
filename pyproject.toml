@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rk-studio"
+name = "rk-gifboard"
 version = "1.0.0"
 description = "Studio d'images et d'animations pour l'écran du RK S98"
 readme = "README.md"
@@ -24,10 +24,10 @@ dependencies = [
 dev = ["pre-commit", "pyinstaller", "pytest", "pytest-qt", "pytest-xdist"]
 
 [tool.setuptools.packages.find]
-include = ["rk_studio*"]
+include = ["rk_gifboard*"]
 
 [tool.setuptools.package-data]
-rk_studio = ["ui/icon.png"]
+rk_gifboard = ["ui/icon.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

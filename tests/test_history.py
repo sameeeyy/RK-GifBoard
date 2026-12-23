@@ -1,6 +1,6 @@
 import pytest
 
-from rk_studio.history import UploadHistory
+from rk_gifboard.history import UploadHistory
 
 
 def test_remembers_successes_between_runs(tmp_path):

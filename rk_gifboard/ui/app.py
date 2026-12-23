@@ -2,6 +2,7 @@
 
 import logging
 import os
+import shutil
 import sys
 import time
 from logging.handlers import RotatingFileHandler
@@ -19,9 +20,33 @@ from . import style
 from .main_window import MainWindow
 from .upload_controller import UploadController
 
+log = logging.getLogger(__name__)
+
+
+def _folders() -> tuple[Path, Path]:
+    """Le dossier de données, et celui de l'époque où le programme s'appelait RK Studio."""
+    local = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+    return local / "RK GifBoard", local / "RK Studio"
+
 
 def data_folder() -> Path:
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "RK Studio"
+    new, old = _folders()
+    return old if old.is_dir() and not new.exists() else new
+
+
+def adopt_old_data() -> None:
+    """Copie une seule fois les données de RK Studio. En cas d'échec, l'ancien dossier reste utilisé."""
+    new, old = _folders()
+    if new.exists() or not old.is_dir():
+        return
+    partial = new.with_name("RK GifBoard.copie")
+    try:
+        if partial.exists():
+            shutil.rmtree(partial)  # reste d'une copie interrompue
+        shutil.copytree(old, partial)
+        os.replace(partial, new)
+    except OSError:
+        log.warning("Reprise des données de RK Studio impossible", exc_info=True)
 
 
 def _slow_accept(n: int, report: bytes) -> list[bytes]:
@@ -36,7 +61,7 @@ def create_window(simulation: bool) -> MainWindow:
         fake = Selection("ready", DeviceInfo(b"simulation", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8))
         controller = UploadController(lambda: fake, lambda device: FakeTransport(_slow_accept), lambda: False)
         window = MainWindow(controller, UploadHistory(data_folder() / "simulation.json"), settings, library)
-        window.setWindowTitle("RK Studio (simulation, rien n'est envoyé)")
+        window.setWindowTitle("RK GifBoard (simulation, rien n'est envoyé)")
         return window
     controller = UploadController(lambda: select_device(list_devices()), HidTransport)
     return MainWindow(controller, UploadHistory(data_folder() / "history.json"), settings, library)
@@ -53,9 +78,10 @@ def _start_log() -> None:
 
 
 def main(simulation: bool = False, file: str | None = None) -> int:
+    adopt_old_data()
     _start_log()
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("RK Studio")
+    app.setApplicationName("RK GifBoard")
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
     app.setStyleSheet(style.SHEET)

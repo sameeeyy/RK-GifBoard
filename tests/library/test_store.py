@@ -3,8 +3,8 @@ import logging
 import pytest
 from PIL import Image, ImageChops
 
-from rk_studio.library.store import LibraryError, LibraryStore
-from rk_studio.media.animation import Animation, ColorAdjust, Edit, Frame, Origin, TextLayer, crop_for
+from rk_gifboard.library.store import LibraryError, LibraryStore
+from rk_gifboard.media.animation import Animation, ColorAdjust, Edit, Frame, Origin, TextLayer, crop_for
 
 CLIP = Animation(
     (Frame(Image.new("RGB", (480, 270), (200, 40, 40)), 120), Frame(Image.new("RGB", (480, 270), (20, 40, 200)), 480)),
