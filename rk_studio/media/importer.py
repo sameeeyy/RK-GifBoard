@@ -17,9 +17,10 @@ MAX_VIDEO_S = 60
 VIDEO_STEP_MS = 180
 STILL_DURATION_MS = 1000
 
-# Taille gardée en mémoire : celle de l'écran, avec une marge pour zoomer.
-_STILL_COVER = (1280, 688)
-_MOTION_COVER = (480, 258)
+# Les images gardent leur résolution, jusqu'à cette mémoire pour toute l'animation.
+MAX_MEMORY = 400_000_000
+_LARGEST = (1280, 688)  # quatre fois l'écran : au-delà, le zoom n'y gagne rien
+_SMALLEST = (480, 258)
 
 
 class MediaError(Exception):
@@ -53,11 +54,19 @@ def _too_large() -> MediaError:
     return MediaError("Cette image est trop grande : 40 millions de pixels au maximum.")
 
 
-def _reduce(image: Image.Image, cover: tuple[int, int]) -> Image.Image:
-    scale = max(cover[0] / image.width, cover[1] / image.height)
-    if scale < 1:
-        image = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.LANCZOS)
-    return image
+def _target(size: tuple[int, int], count: int) -> tuple[int, int]:
+    """Taille à couvrir pour que `count` images tiennent en mémoire."""
+    scale = min(1.0, max(_LARGEST[0] / size[0], _LARGEST[1] / size[1]))
+    weight = size[0] * size[1] * scale * scale * 3 * count
+    if weight > MAX_MEMORY:
+        scale *= (MAX_MEMORY / weight) ** 0.5
+    scale = max(scale, min(1.0, max(_SMALLEST[0] / size[0], _SMALLEST[1] / size[1])))
+    return round(size[0] * scale), round(size[1] * scale)
+
+
+def _reduce(image: Image.Image, count: int) -> Image.Image:
+    size = _target(image.size, count)
+    return image if size == image.size else image.resize(size, Image.Resampling.LANCZOS)
 
 
 def _flatten(image: Image.Image) -> Image.Image:
@@ -76,13 +85,13 @@ def _load_image(path: Path) -> tuple[Frame, ...]:
         # Certaines photos JPEG contiennent plusieurs vues : seule la première compte.
         count = getattr(image, "n_frames", 1) if image.format in ("GIF", "WEBP", "PNG") else 1
         if count == 1:
-            still = _reduce(_flatten(ImageOps.exif_transpose(image)), _STILL_COVER)
+            still = _reduce(_flatten(ImageOps.exif_transpose(image)), 1)
             return (Frame(still, STILL_DURATION_MS),)
         if count > MAX_SOURCE_FRAMES:
             raise MediaError(f"Cette animation a trop d'images : {MAX_SOURCE_FRAMES} au maximum.")
         frames = []
         for source in ImageSequence.Iterator(image):
-            picture = _reduce(_flatten(source), _MOTION_COVER)
+            picture = _reduce(_flatten(source), count)
             duration = round(source.info.get("duration") or 0)
             frames.append(Frame(picture, duration if duration > 10 else 100))
         return tuple(frames)
@@ -98,6 +107,8 @@ def _load_video(path: Path) -> tuple[Frame, ...]:
             raise too_long
         stream = container.streams.video[0]
         stream.cctx.thread_type = "AUTO"
+        seconds = container.duration / av.time_base if container.duration else MAX_VIDEO_S
+        expected = int(seconds * 1000 / VIDEO_STEP_MS) + 1
         images: list[Image.Image] = []
         starts: list[int] = []
         origin = None
@@ -114,7 +125,7 @@ def _load_video(path: Path) -> tuple[Frame, ...]:
             end = max(end, time_ms + round(length))
             if starts and time_ms // VIDEO_STEP_MS == starts[-1] // VIDEO_STEP_MS:
                 continue
-            picture = _reduce(decoded.to_image(), _MOTION_COVER)
+            picture = _reduce(decoded.to_image(), expected)
             if decoded.rotation:
                 picture = picture.rotate(decoded.rotation, expand=True)
             images.append(picture)

@@ -65,6 +65,16 @@ def test_giphy_search():
     )
 
 
+def test_giphy_prefers_the_original_unless_it_is_too_heavy():
+    def chosen(size):
+        original = {"url": "https://media.giphy.com/o.gif?cid=1", "width": "800", "height": "600", "size": size}
+        provider, _ = giphy(httpx.Response(200, json={"data": giphy_item(1, original=original)}))
+        return provider.by_id("1").gif_url
+
+    assert chosen("9000000") == "https://media.giphy.com/o.gif?cid=1"
+    assert chosen("30000000") == "https://media.giphy.com/1/medium.gif?cid=1"
+
+
 def test_giphy_next_page_and_end():
     provider, server = giphy(giphy_page(4, 28, offset=24))
     assert provider.search("chat", "24").next_cursor is None

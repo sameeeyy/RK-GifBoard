@@ -234,7 +234,7 @@ def test_dropping_a_file_opens_it(bench, tmp_path):
         QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     )
     bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
-    assert bench.window.clip.images[0].getpixel((9, 9)) == (0, 255, 0)
+    assert bench.window.clip.images[0].getpixel((160, 86)) == (0, 255, 0)
     assert bench.opened == []
 
 
@@ -390,3 +390,10 @@ def test_a_key_press_at_startup_sends_nothing(bench):
     bench.window.activateWindow()
     bench.qtbot.waitUntil(lambda: bench.window.focusWidget() is not None)
     assert bench.window.focusWidget() is bench.window.open_button
+
+
+def test_very_long_image_can_still_fill_the_screen(bench):
+    bench.load(Animation((Frame(Image.new("RGB", (3000, 100), "red"), 1000),), "x"))
+    bench.window.editor.fill_button.click()
+    assert bench.window.preview.knob.value() == bench.window.editor.zoom.value() > 1600
+    bench.qtbot.waitUntil(lambda: bench.window.clip.images[0].getpixel((160, 0)) == (255, 0, 0))

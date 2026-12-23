@@ -61,7 +61,7 @@ class ColorAdjust:
 
 @dataclass(frozen=True)
 class Edit:
-    crop: Crop | None = None  # fractions de l'image source ; None : centré, plein écran
+    crop: Crop | None = None  # fractions de l'image source ; None : image entière
     start_ms: int = 0
     end_ms: int | None = None
     speed: float = 1.0
@@ -85,14 +85,29 @@ def load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         return ImageFont.load_default(size)
 
 
-def crop_for(size: tuple[int, int], zoom: float = 1.0, x: float = 0.5, y: float = 0.5) -> Crop:
-    """Cadre aux proportions de l'écran, centré au plus près de (x, y) sans sortir de l'image."""
+def _whole(size: tuple[int, int]) -> tuple[float, float]:
+    """Largeur et hauteur du cadre qui contient toute l'image, en fractions de celle-ci."""
     ratio = (SCREEN_SIZE[0] / SCREEN_SIZE[1]) / (size[0] / size[1])
-    width = min(1.0, ratio) / max(1.0, zoom)
-    height = min(1.0, 1 / ratio) / max(1.0, zoom)
-    left = min(max(x - width / 2, 0.0), 1.0 - width)
-    top = min(max(y - height / 2, 0.0), 1.0 - height)
-    return left, top, min(1.0, left + width), min(1.0, top + height)
+    return max(1.0, ratio), max(1.0, 1 / ratio)
+
+
+def fill_zoom(size: tuple[int, int]) -> float:
+    """Plus petit zoom qui remplit tout l'écran."""
+    return max(_whole(size))
+
+
+def crop_for(size: tuple[int, int], zoom: float = 1.0, x: float = 0.5, y: float = 0.5) -> Crop:
+    """Cadre aux proportions de l'écran, au plus près de (x, y). Zoom 1 : image entière, avec des bandes si besoin."""
+
+    def side(length: float, center: float) -> tuple[float, float]:
+        if length >= 1:
+            return (1 - length) / 2, (1 + length) / 2
+        low = min(max(center - length / 2, 0.0), 1.0 - length)
+        return low, low + length
+
+    width, height = (length / max(1.0, zoom) for length in _whole(size))
+    (left, right), (top, bottom) = side(width, x), side(height, y)
+    return left, top, right, bottom
 
 
 def render(animation: Animation, edit: Edit) -> RenderedClip:
@@ -142,12 +157,24 @@ def _picture(source: Image.Image, edit: Edit) -> Image.Image:
     width, height = source.size
     left, top, right, bottom = edit.crop or crop_for(source.size)
     box = (left * width, top * height, right * width, bottom * height)
-    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+    inside = (max(box[0], 0), max(box[1], 0), min(box[2], width), min(box[3], height))
+    if inside[0] >= inside[2] or inside[1] >= inside[3]:
         raise ValueError("cadre hors de l'image")
     ratio = (box[2] - box[0]) / (box[3] - box[1]) / (SCREEN_SIZE[0] / SCREEN_SIZE[1])
     if not 0.99 < ratio < 1.01:
         raise ValueError("le cadre n'a pas les proportions de l'écran")
-    image = source.convert("RGB").resize(SCREEN_SIZE, Image.Resampling.LANCZOS, box=box)
+    # Place de l'image sur l'écran ; le reste est noir.
+    scale_x, scale_y = SCREEN_SIZE[0] / (box[2] - box[0]), SCREEN_SIZE[1] / (box[3] - box[1])
+    place = (
+        round((inside[0] - box[0]) * scale_x),
+        round((inside[1] - box[1]) * scale_y),
+        round((inside[2] - box[0]) * scale_x),
+        round((inside[3] - box[1]) * scale_y),
+    )
+    size = max(1, place[2] - place[0]), max(1, place[3] - place[1])
+    picture = source.convert("RGB").resize(size, Image.Resampling.LANCZOS, box=inside)
+    image = Image.new("RGB", SCREEN_SIZE)
+    image.paste(picture, place[:2])
 
     adjustments = (
         (ImageEnhance.Brightness, edit.color.brightness),

@@ -106,3 +106,31 @@ def test_truncated_png_is_refused(tmp_path):
 def test_missing_file_is_refused(tmp_path):
     with pytest.raises(MediaError):
         load_media(tmp_path / "absent.gif")
+
+
+def many(count, size):
+    return [Image.new("RGB", size, (i * 9, 0, 0)) for i in range(count)]
+
+
+def test_moving_gif_keeps_its_full_resolution(tmp_path):
+    path = gif(tmp_path / "a.gif", many(4, (900, 700)), 100)
+    assert {f.image.size for f in load_media(path).frames} == {(900, 700)}
+
+
+def test_very_heavy_gif_is_reduced_to_protect_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr("rk_studio.media.importer.MAX_MEMORY", 4 * 600 * 450 * 3)
+    path = gif(tmp_path / "a.gif", many(4, (1200, 900)), 100)
+    (size,) = {f.image.size for f in load_media(path).frames}
+    assert size == (600, 450)
+
+
+def test_reduction_never_goes_below_the_screen(tmp_path, monkeypatch):
+    monkeypatch.setattr("rk_studio.media.importer.MAX_MEMORY", 1)
+    path = gif(tmp_path / "a.gif", many(4, (1200, 900)), 100)
+    (size,) = {f.image.size for f in load_media(path).frames}
+    assert size[0] >= 480 and size[1] >= 258
+
+
+def test_video_keeps_a_good_resolution(tmp_path):
+    frames = load_media(video(tmp_path / "a.mp4", 1, size=(1280, 720))).frames
+    assert {f.image.size for f in frames} == {(1280, 720)}

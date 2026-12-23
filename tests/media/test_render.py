@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from rk_studio.media.animation import Animation, ColorAdjust, Edit, Frame, TextLayer, crop_for, render
+from rk_studio.media.animation import Animation, ColorAdjust, Edit, Frame, TextLayer, crop_for, fill_zoom, render
 
 
 def clip(*durations, size=(320, 172)):
@@ -67,20 +67,46 @@ def test_impossible_edits_are_refused(edit):
         render(clip(1000), edit)
 
 
-def test_default_crop_is_centred_and_fills_the_screen():
-    image = Image.new("RGB", (172, 172), "red")
-    image.paste("blue", (0, 60, 172, 112))
-    picture = render(Animation((Frame(image, 1000),), "x"), Edit()).images[0]
-    assert picture.size == (320, 172)
-    assert picture.getpixel((160, 86)) == (0, 0, 255)
-    assert picture.getpixel((160, 1)) == picture.getpixel((160, 170)) == (255, 0, 0)
+def picture_of(image, edit=Edit()):
+    return render(Animation((Frame(image, 1000),), "x"), edit).images[0]
+
+
+@pytest.mark.parametrize("size", [(400, 400), (480, 270), (200, 900), (900, 200)])
+def test_whole_image_is_shown_by_default(size):
+    image = Image.new("RGB", size, "blue")
+    for corner in ((0, 0), (size[0] - size[0] // 8, 0), (0, size[1] - size[1] // 8), (size[0] - size[0] // 8, size[1] - size[1] // 8)):
+        image.paste("red", (*corner, corner[0] + size[0] // 8, corner[1] + size[1] // 8))
+    shown = picture_of(image)
+    left, top, right, bottom = shown.getbbox()  # partie non noire
+    assert (left, top) == (320 - right, 172 - bottom) or abs(left - (320 - right)) + abs(top - (172 - bottom)) <= 1
+    assert (right - left) / (bottom - top) == pytest.approx(size[0] / size[1], rel=0.03)
+    assert right - left == 320 or bottom - top == 172
+    for x, y in ((left + 1, top + 1), (right - 2, top + 1), (left + 1, bottom - 2), (right - 2, bottom - 2)):
+        red, _, blue = shown.getpixel((x, y))
+        assert red > 200 and blue < 60
+
+
+def test_exact_ratio_has_no_bars():
+    assert picture_of(Image.new("RGB", (640, 344), "red")).getcolors() == [(320 * 172, (255, 0, 0))]
+
+
+@pytest.mark.parametrize("size", [(400, 400), (480, 270), (200, 900), (900, 200), (33, 77)])
+@pytest.mark.parametrize("x, y", [(0.5, 0.5), (0, 1)])
+def test_fill_zoom_leaves_no_bar(size, x, y):
+    zoom = fill_zoom(size)
+    shown = picture_of(Image.new("RGB", size, "red"), Edit(crop=crop_for(size, zoom, x, y)))
+    assert shown.getcolors() == [(320 * 172, (255, 0, 0))]
 
 
 @pytest.mark.parametrize("size", [(1000, 200), (200, 1000), (320, 172), (33, 77)])
-@pytest.mark.parametrize("zoom, x, y", [(1, 0.5, 0.5), (3, 0, 1), (2, 0.9, 0.1)])
-def test_crop_keeps_the_screen_ratio_inside_the_image(size, zoom, x, y):
+@pytest.mark.parametrize("zoom, x, y", [(1, 0.5, 0.5), (1.5, 0, 1), (12, 0.9, 0.1)])
+def test_crop_keeps_the_screen_ratio_and_never_drifts_outside(size, zoom, x, y):
     left, top, right, bottom = crop_for(size, zoom, x, y)
-    assert 0 <= left < right <= 1 and 0 <= top < bottom <= 1
+    for low, high in ((left, right), (top, bottom)):
+        if high - low > 1:
+            assert low == pytest.approx(1 - high)  # bandes égales des deux côtés
+        else:
+            assert low >= 0 and high <= 1 + 1e-9
     ratio = (right - left) * size[0] / ((bottom - top) * size[1])
     assert ratio == pytest.approx(320 / 172)
 
@@ -88,6 +114,8 @@ def test_crop_keeps_the_screen_ratio_inside_the_image(size, zoom, x, y):
 def test_distorting_crop_is_refused():
     with pytest.raises(ValueError):
         render(clip(1000), Edit(crop=(0, 0, 0.5, 1)))
+    with pytest.raises(ValueError):
+        render(clip(1000), Edit(crop=(2, 2, 3, 3)))
 
 
 @pytest.mark.parametrize("position, inside, outside", [("top", (0, 57), (115, 172)), ("bottom", (115, 172), (0, 57))])

@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections.abc import Callable
 
 from itertools import accumulate
+from math import ceil
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
@@ -21,7 +22,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..media.animation import MAX_IMAGES, Animation, ColorAdjust, Crop, Edit, TextLayer, crop_for
+from ..media.animation import MAX_IMAGES, Animation, ColorAdjust, Crop, Edit, TextLayer, crop_for, fill_zoom
+
+MAX_ZOOM = 600
 
 _POSITIONS = {"En bas": "bottom", "Au milieu": "middle", "En haut": "top"}
 
@@ -102,9 +105,21 @@ class EditorPanel(QTabWidget):
         self._text_color = (255, 255, 255)
 
         crop = _Page()
-        self.zoom = crop.slider("Zoom", 100, 400, 100, lambda v: f"× {_decimal(v / 100)}")
+        self.zoom = crop.slider("Zoom", 100, MAX_ZOOM, 100, lambda v: f"× {_decimal(v / 100)}")
         self.pan_x = crop.slider("Horizontal", 0, 1000, 500, lambda v: _percent(v // 10))
         self.pan_y = crop.slider("Vertical", 0, 1000, 500, lambda v: _percent(v // 10))
+        self.whole_button = QPushButton("Image entière")
+        self.whole_button.clicked.connect(lambda: self.zoom.setValue(100))
+        self.fill_button = QPushButton("Remplir l'écran")
+        # Arrondi vers le haut : pas de fine bande noire au bord.
+        self.fill_button.clicked.connect(lambda: self.zoom.setValue(ceil(100 * fill_zoom(self._size))))
+        shortcuts = QWidget()
+        layout = QHBoxLayout(shortcuts)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.whole_button)
+        layout.addWidget(self.fill_button)
+        layout.addStretch()
+        crop.row("", shortcuts)
         self.addTab(crop, "Cadrage")
 
         rhythm = _Page()
@@ -156,6 +171,8 @@ class EditorPanel(QTabWidget):
         moving = len(animation.frames) > 1
         for widget in (self.start, self.start_here, self.end, self.end_here, self.speed, self.max_frames):
             widget.setEnabled(moving)
+        # Une image très allongée demande un zoom plus fort pour remplir l'écran.
+        self.zoom.setMaximum(max(MAX_ZOOM, ceil(200 * fill_zoom(self._size))))
         zoom, x, y = self._sliders_for(edit.crop)
         layer = edit.text or TextLayer("")
         for slider, value in (

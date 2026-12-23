@@ -234,9 +234,12 @@ Bibliothèque HID, format des projets, nombre et style des premiers thèmes, out
 - **Échec d'écriture USB** : traité comme un débranchement. L'envoi s'arrête, sans reprise.
 - **Un seul programme** : un nom réservé dans Windows empêche deux RK Studio d'écrire en même temps.
 - **Rythme régulier** : une animation déjà lente garde ses images d'origine. En rajouter coûterait 13 s d'envoi chacune.
-- **Mémoire** : les images importées sont réduites et les vidéos lues toutes les 180 ms.
+- **Vidéos** : une image est lue toutes les 180 ms, la vitesse maximale de l'écran.
 - **Découpe** : elle se fait par image sur la pellicule, à la demande de l'utilisateur, et non en secondes.
 - **Thèmes** : 20 images de 250 ms, pour un envoi d'environ 4 min 20.
 - **Bibliothèque** : une animation est un seul fichier, écrit puis renommé, donc jamais à moitié enregistré.
 - **Mise à l'heure** : le volume envoyé est celui de Windows, ou 50 s'il est illisible.
 - **Mise en veille** : bloquée pendant un envoi seulement.
+- **Cadrage de départ** : l'image entière, avec des bandes noires si besoin. Le zoom 1 correspond à l'image entière.
+- **Résolution** : version d'origine chez GIPHY, `hd` chez KLIPY. Les images importées ne sont réduites qu'au-delà de
+  1280×688 ou de 400 Mo pour toute l'animation.

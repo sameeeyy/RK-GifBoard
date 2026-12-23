@@ -9,6 +9,7 @@ from typing import Literal, Protocol
 import httpx
 
 PAGE_SIZE = 24
+MAX_GIF_BYTES = 25 * 1024 * 1024
 TIMEOUT = httpx.Timeout(15)
 
 # httpx note chaque adresse appelée, et la clé fait partie de l'adresse.

@@ -18,7 +18,7 @@ class ZoomKnob(QDial):
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
-        self.setRange(100, 400)
+        self.setRange(100, 600)  # comme le réglage de l'éditeur
         self.setSingleStep(5)
         self.setPageStep(25)
         self.setAccessibleName("Zoom")

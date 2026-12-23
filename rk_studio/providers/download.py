@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 
-from .base import TIMEOUT, Kind, ProviderError
+from .base import MAX_GIF_BYTES, TIMEOUT, Kind, ProviderError
 
 _SIGNATURES = (b"GIF87a", b"GIF89a")
 _MAX_REDIRECTS = 5
@@ -47,7 +47,7 @@ def fetch(url: str, max_bytes: int, client: httpx.Client | None = None) -> bytes
 def download_gif(
     url: str,
     dest: Path,
-    max_bytes: int = 25 * 1024 * 1024,
+    max_bytes: int = MAX_GIF_BYTES,
     client: httpx.Client | None = None,
     fetch: Callable[..., bytes] = fetch,
 ) -> Path:

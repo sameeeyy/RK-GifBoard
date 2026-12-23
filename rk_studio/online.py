@@ -6,9 +6,7 @@ from pathlib import Path
 
 from .media.animation import Animation, Origin
 from .media.importer import load_media
-from .providers import GifResult, download_gif
-
-MAX_GIF_BYTES = 25 * 1024 * 1024
+from .providers import MAX_GIF_BYTES, GifResult, download_gif
 
 
 def open_online(result: GifResult, provider: str, fetch: Callable[[str, int], bytes]) -> Animation:

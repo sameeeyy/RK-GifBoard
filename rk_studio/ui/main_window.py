@@ -189,6 +189,7 @@ class MainWindow(QMainWindow):
         self.editor.setFixedHeight(200)
         self.editor.edited.connect(self._on_edited)
         self.preview.panned.connect(self.editor.pan)
+        self.editor.zoom.rangeChanged.connect(self.preview.knob.setRange)
         self.preview.knob.valueChanged.connect(self.editor.zoom.setValue)
         self.editor.zoom.valueChanged.connect(self.preview.knob.setValue)
         self.editor.zoom.valueChanged.connect(self.preview.update)

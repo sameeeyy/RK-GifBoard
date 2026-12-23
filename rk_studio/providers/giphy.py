@@ -1,6 +1,6 @@
 from urllib.parse import quote
 
-from .base import PAGE_SIZE, ContentFilter, GifPage, GifResult, HttpProvider, ProviderError, first_secure, number
+from .base import MAX_GIF_BYTES, PAGE_SIZE, ContentFilter, GifPage, GifResult, HttpProvider, ProviderError, first_secure, number
 
 _RATINGS = {ContentFilter.FAMILY: "g", ContentFilter.TEEN: "pg-13", ContentFilter.OFF: "r"}
 
@@ -44,7 +44,11 @@ class Giphy(HttpProvider):
 def _result(item: dict) -> GifResult | None:
     images = item["images"]
     preview = first_secure([images.get("fixed_width_small"), images.get("fixed_width")])
-    gif = first_secure([images.get(n) for n in ("downsized_medium", "original", "downsized", "fixed_width")])
+    # La meilleure qualité d'abord, sauf si elle dépasse la taille permise.
+    original = images.get("original")
+    if original and number(original.get("size")) > MAX_GIF_BYTES:
+        original = None
+    gif = first_secure([original, *(images.get(n) for n in ("downsized_medium", "downsized", "fixed_width"))])
     if not preview or not gif:
         return None
     return GifResult(

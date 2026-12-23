@@ -136,3 +136,24 @@ def EditorPanelDefaults(qtbot):
     qtbot.addWidget(fresh)
     fresh.load(movie(10))
     return fresh.edit()
+
+
+def test_whole_image_then_fill_buttons(editor):
+    square = Animation((Frame(Image.new("RGB", (400, 400)), 1000),), "x")
+    editor.load(square)
+    assert editor.zoom.value() == 100
+    left, top, right, bottom = editor.edit().crop
+    assert left < 0 and right > 1 and (top, bottom) == (0, 1)
+    assert not editor.pan_x.isEnabled() and not editor.pan_y.isEnabled()
+    editor.fill_button.click()
+    left, top, right, bottom = editor.edit().crop
+    assert left >= 0 and right <= 1 and editor.pan_y.isEnabled()
+    editor.whole_button.click()
+    assert editor.zoom.value() == 100
+
+
+def test_tall_image_can_fill_the_screen(editor):
+    editor.load(Animation((Frame(Image.new("RGB", (300, 900)), 1000),), "x"))
+    editor.fill_button.click()
+    left, _, right, _ = editor.edit().crop
+    assert left >= 0 and right <= 1
