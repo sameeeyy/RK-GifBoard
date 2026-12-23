@@ -10,6 +10,7 @@ from PySide6.QtGui import QDropEvent
 
 import rk_studio
 from rk_studio.history import UploadHistory
+from rk_studio.library.store import LibraryStore
 from rk_studio.media.animation import Animation, Frame
 from rk_studio.protocol.discovery import DeviceInfo, Selection
 from rk_studio.protocol.transport import FakeTransport, accept, reject
@@ -33,12 +34,20 @@ class Bench:
     def __init__(self, qtbot, tmp_path):
         self.qtbot, self.selection, self.rk = qtbot, Selection("ready", S98), False
         self.transport, self.opened, self.answer, self.questions = FakeTransport(), [], True, []
+        self.name = ""
         self.history = UploadHistory(tmp_path / "history.json")
         controller = UploadController(
             lambda: self.selection, self.open, rk_software_running=lambda: self.rk, sleep=lambda s: None
         )
         settings = Settings(tmp_path / "settings.json", KeyStore(NoKeys()))
-        self.window = MainWindow(controller, self.history, settings, confirm=self.confirm)
+        self.window = MainWindow(
+            controller,
+            self.history,
+            settings,
+            LibraryStore(tmp_path / "library", trash=lambda path: path.unlink()),
+            confirm=self.confirm,
+            ask_name=lambda suggested: self.name or suggested,
+        )
         qtbot.addWidget(self.window)
         self.window.show()
 
@@ -317,4 +326,35 @@ def test_gif_chosen_online_opens_in_the_editor_and_is_not_sent(bench):
     bench.window.gif_panel.chosen.emit(animation("green"))
     bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
     assert bench.window.pages.currentWidget() is bench.window.workspace
+    assert bench.opened == []
+
+
+def test_keep_then_reopen_with_the_same_settings(bench):
+    bench.load(shades(10))
+    bench.window.editor.set_trim(2, 5)
+    bench.window.editor.saturation.setValue(150)
+    saved = bench.window.editor.edit()
+    bench.name = "Mon film"
+    bench.window.keep_button.click()
+    bench.qtbot.waitUntil(lambda: "Mon film" in bench.window.message_label.text())
+    bench.load(animation("green"))
+    bench.window.show_page("library")
+    bench.qtbot.waitUntil(lambda: len(bench.window.library_panel.cards) == 1)
+    bench.window.library_panel.cards[0].picture.click()
+    bench.qtbot.waitUntil(lambda: bench.window.animation.name == "Mon film")
+    assert bench.window.editor.edit() == saved
+    assert bench.window.pages.currentWidget() is bench.window.workspace
+    assert bench.opened == []
+
+
+def test_theme_opens_in_the_editor(bench):
+    bench.window.show_page("themes")
+    panel = bench.window.theme_panel
+    bench.qtbot.waitUntil(lambda: panel.open_button.isEnabled())
+    panel.cards[1].click()
+    panel.text.setText("Salut")
+    bench.qtbot.waitUntil(lambda: panel.open_button.isEnabled())
+    panel.open_button.click()
+    bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
+    assert bench.window.animation.name == "Vagues"
     assert bench.opened == []

@@ -1,49 +1,41 @@
 """Onglet « GIF en ligne »."""
 
-import tempfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QObject, QSize, Qt, Signal
-from PySide6.QtGui import QMovie, QPainter, QPainterPath
+from PySide6.QtGui import QMovie, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractButton,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from ..media.animation import Animation
-from ..media.importer import MediaError, load_media
-from ..providers import GifPage, GifProvider, GifResult, ProviderError, download_gif
+from ..media.importer import MediaError
+from ..online import open_online
+from ..providers import GifPage, GifProvider, GifResult, ProviderError
 from ..providers.download import fetch as fetch_https
-from . import style
+from .cards import CardGrid, PictureButton
 from .tasks import LatestTask
 
 _PREVIEW_BYTES = 4 * 1024 * 1024
-_GIF_BYTES = 25 * 1024 * 1024
 
 Fetch = Callable[[str, int], bytes]
 
 
-class Tile(QAbstractButton):
+class Tile(PictureButton):
     """Un résultat animé."""
 
     def __init__(self, result: GifResult):
-        super().__init__()
+        super().__init__(QSize(168, 112), result.title)
         self.result = result
         self.loaded = False
         self._movie: QMovie | None = None
-        self.setFixedSize(168, 112)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(result.title)
-        self.setAccessibleName(result.title)
 
     def show_preview(self, data: bytes) -> None:
         self.loaded = True
@@ -55,29 +47,8 @@ class Tile(QAbstractButton):
         self._movie.frameChanged.connect(lambda _: self.update())
         self._movie.start()
 
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        area = self.rect().adjusted(2, 2, -2, -2)
-        path = QPainterPath()
-        path.addRoundedRect(area, 5, 5)
-        p.fillPath(path, style.color(style.RAISED))
-        pixmap = self._movie.currentPixmap() if self._movie else None
-        if pixmap and not pixmap.isNull():
-            p.setClipPath(path)
-            size = pixmap.size().scaled(area.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
-            x = area.center().x() - size.width() // 2
-            y = area.center().y() - size.height() // 2
-            p.drawPixmap(x, y, size.width(), size.height(), pixmap)
-            p.setClipping(False)
-        if self.hasFocus() or self.underMouse():
-            p.strokePath(path, style.pen(style.AMBER, 3))
-
-    def enterEvent(self, event):
-        self.update()
-
-    def leaveEvent(self, event):
-        self.update()
+    def current_pixmap(self) -> QPixmap | None:
+        return self._movie.currentPixmap() if self._movie else None
 
 
 class _Previews(QObject):
@@ -176,20 +147,12 @@ class GifSearchPanel(QWidget):
         help_page.addWidget(open_settings, 0, Qt.AlignmentFlag.AlignLeft)
         help_page.addStretch()
 
-        content = QWidget(objectName="plain")
-        self._grid = QGridLayout()
-        self._grid.setSpacing(8)
+        self.scroll = CardGrid(168)
         self.more = QPushButton("Afficher plus de GIF")
         self.more.clicked.connect(self._load_more)
         self.more.hide()
-        column = QVBoxLayout(content)
-        column.setContentsMargins(0, 0, 8, 0)
-        column.addLayout(self._grid)
-        column.addWidget(self.more, 0, Qt.AlignmentFlag.AlignHCenter)
-        column.addStretch()
-        self.scroll = QScrollArea(widgetResizable=True)
-        self.scroll.setWidget(content)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.column.addWidget(self.more, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.scroll.column.addStretch()
 
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -255,7 +218,7 @@ class GifSearchPanel(QWidget):
             tile.clicked.connect(lambda _=False, r=result: self.choose(r))
             self.tiles.append(tile)
             self._previews.load(tile)
-        self._arrange()
+        self.scroll.set_cards(self.tiles)
         self.status.setText("" if self.tiles else "Aucun GIF trouvé. Essayez avec d'autres mots.")
 
     def _on_error(self, error: Exception) -> None:
@@ -275,15 +238,8 @@ class GifSearchPanel(QWidget):
     def choose(self, result: GifResult) -> None:
         self.status.setText("Téléchargement du GIF…")
         self._set_tiles_enabled(False)
-        fetch = self._fetch
-
-        def download() -> Animation:
-            # Dossier temporaire effacé aussitôt : les services interdisent de garder une copie.
-            with tempfile.TemporaryDirectory(prefix="rk-studio-") as folder:
-                path = download_gif(result.gif_url, Path(folder) / "gif.gif", _GIF_BYTES, fetch=fetch)
-                return Animation(load_media(path).frames, result.title)
-
-        self._opener.submit(download)
+        code, fetch = self._provider.code, self._fetch
+        self._opener.submit(lambda: open_online(result, code, fetch))
 
     def _on_opened(self, animation: Animation) -> None:
         self.status.clear()
@@ -294,31 +250,11 @@ class GifSearchPanel(QWidget):
         for tile in self.tiles:
             tile.setEnabled(enabled)
 
-    # --- Grille ---
-
     def _clear(self) -> None:
         self._previews.forget_waiting()
-        for tile in self.tiles:
-            self._grid.removeWidget(tile)
-            tile.hide()
-            tile.deleteLater()
         self.tiles = []
+        self.scroll.set_cards([])
         self.more.hide()
-
-    def _arrange(self) -> None:
-        columns = max(1, (self.scroll.viewport().width() - 8) // 176)
-        for i, tile in enumerate(self.tiles):
-            self._grid.addWidget(tile, i // columns, i % columns, Qt.AlignmentFlag.AlignLeft)
-        self._grid.setColumnStretch(columns, 1)
-        for extra in range(columns + 1, self._grid.columnCount()):
-            self._grid.setColumnStretch(extra, 0)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._arrange()
 
     def stop(self) -> None:
         self._previews.stop()
-
-    def sizeHint(self) -> QSize:
-        return QSize(800, 500)

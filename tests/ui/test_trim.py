@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from PIL import Image
 from PySide6.QtCore import QPoint, Qt
@@ -105,3 +107,32 @@ def test_plus_and_minus_move_by_one_frame(qtbot, editor):
     plus.click()
     minus.click()
     assert editor.trim() == (1, 9)
+
+
+def test_saved_settings_are_restored(qtbot, editor):
+    editor.zoom.setValue(210)
+    editor.pan_x.setValue(130)
+    editor.pan_y.setValue(870)
+    editor.set_trim(2, 6)
+    editor.speed.setValue(150)
+    editor.max_frames.setValue(4)
+    editor.text.setText("Salut")
+    editor.position.setCurrentText("En haut")
+    editor.text_size.setValue(40)
+    editor.saturation.setValue(30)
+    saved = editor.edit()
+    other = EditorPanel()
+    qtbot.addWidget(other)
+    other.load(movie(10), saved)
+    restored = other.edit()
+    assert restored.crop == pytest.approx(saved.crop, abs=0.002)
+    assert replace(restored, crop=None) == replace(saved, crop=None)
+    other.load(movie(10))
+    assert other.edit() == EditorPanelDefaults(qtbot)
+
+
+def EditorPanelDefaults(qtbot):
+    fresh = EditorPanel()
+    qtbot.addWidget(fresh)
+    fresh.load(movie(10))
+    return fresh.edit()

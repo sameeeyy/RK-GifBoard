@@ -167,3 +167,24 @@ def test_results_without_a_secure_address_are_skipped(url):
     item = giphy_item(1, fixed_width_small={"url": url}, downsized_medium={"url": url})
     provider, _ = giphy(httpx.Response(200, text=json.dumps({"data": [item], "pagination": {"offset": 0, "count": 1, "total_count": 1}})))
     assert provider.search("x", None).items == ()
+
+
+def test_giphy_by_id():
+    provider, server = giphy(httpx.Response(200, json={"data": giphy_item(7)}))
+    assert provider.by_id("7").title == "GIF 7"
+    assert (server.requests[0].url.path, dict(server.requests[0].url.params)) == ("/v1/gifs/7", {"api_key": KEY})
+
+
+def test_klipy_by_id():
+    provider, server = klipy(httpx.Response(200, json={"result": True, "data": {"data": [klipy_item(7)]}}))
+    assert provider.by_id("s-7").id == "s-7"
+    assert server.requests[0].url.path.endswith("/gifs/items")
+    assert dict(server.requests[0].url.params) == {"slugs": "s-7"}
+
+
+@pytest.mark.parametrize("make, reply", [(giphy, httpx.Response(404)), (klipy, httpx.Response(200, json={"data": {"data": []}}))])
+def test_removed_gif(make, reply):
+    provider, _ = make(reply)
+    with pytest.raises(ProviderError) as caught:
+        provider.by_id("7")
+    assert caught.value.kind == "not_found"

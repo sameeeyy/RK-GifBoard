@@ -1,9 +1,12 @@
-from .base import PAGE_SIZE, ContentFilter, GifPage, GifResult, HttpProvider, first_secure, number
+from urllib.parse import quote
+
+from .base import PAGE_SIZE, ContentFilter, GifPage, GifResult, HttpProvider, ProviderError, first_secure, number
 
 _RATINGS = {ContentFilter.FAMILY: "g", ContentFilter.TEEN: "pg-13", ContentFilter.OFF: "r"}
 
 
 class Giphy(HttpProvider):
+    code = "giphy"
     name = "GIPHY"
     attribution = "Powered By GIPHY"
     placeholder = "Rechercher sur GIPHY"
@@ -16,6 +19,13 @@ class Giphy(HttpProvider):
 
     def trending(self, cursor: str | None) -> GifPage:
         return self._page("trending", cursor, 499, {})
+
+    def by_id(self, id: str) -> GifResult:
+        body = self._get(f"{self._BASE}/{quote(id, safe='')}", {"api_key": self._key}, missing=404)
+        result = self._parse(lambda b: _result(b["data"]), body)
+        if result is None:
+            raise ProviderError("not_found")
+        return result
 
     def _page(self, endpoint: str, cursor: str | None, last_offset: int, extra: dict[str, str]) -> GifPage:
         offset = int(cursor or 0)

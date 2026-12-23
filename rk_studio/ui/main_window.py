@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -24,17 +25,21 @@ from PySide6.QtWidgets import (
 
 from .. import messages
 from ..history import UploadHistory
+from ..library.store import LibraryError, LibraryStore
 from ..media.animation import Animation, Edit, render, still
 from ..media.convert import from_rgb565, to_rgb565
 from ..media.importer import IMAGE_SUFFIXES, VIDEO_SUFFIXES, MediaError, load_media
+from ..providers.download import fetch
 from ..protocol.discovery import Selection
 from ..protocol.upload import estimate_seconds
 from ..settings import Settings
 from .editor import EditorPanel
 from .gif_search import GifSearchPanel
+from .library_panel import LibraryPanel
 from .preview import DeckView, FilmStrip, Player
 from .settings_dialog import SettingsDialog
 from .tasks import LatestTask
+from .theme_panel import ThemePanel
 from .upload_controller import UploadController
 
 _DONE = {
@@ -81,13 +86,17 @@ class MainWindow(QMainWindow):
         controller: UploadController,
         history: UploadHistory,
         settings: Settings,
+        library: LibraryStore,
         confirm: Callable[[str, str], bool] | None = None,
+        ask_name: Callable[[str], str] | None = None,
     ):
         super().__init__()
         self.controller = controller
         self.history = history
         self.settings = settings
+        self.library = library
         self._confirm = confirm or self._ask
+        self._ask_name = ask_name or self._ask_text
         self.animation: Animation | None = None
         self.clip: Clip | None = None
         self._stale = False
@@ -115,6 +124,9 @@ class MainWindow(QMainWindow):
         self._thumbnailer.done.connect(self._on_thumbnails)
         self._importer = LatestTask(self)
         self._importer.done.connect(self.open_animation)
+        self._keeper = LatestTask(self)
+        self._keeper.done.connect(self._on_kept)
+        self._keeper.error.connect(self._on_keep_error)
         self._importer.error.connect(self._on_media_error)
         self._debounce = QTimer(self, singleShot=True, interval=60)
         self._debounce.timeout.connect(self._render)
@@ -149,6 +161,10 @@ class MainWindow(QMainWindow):
         source = QHBoxLayout()
         source.addWidget(self.open_button)
         source.addWidget(self.file_label, 1)
+        self.keep_button = QPushButton("Garder dans la bibliothèque")
+        self.keep_button.setEnabled(False)
+        self.keep_button.clicked.connect(self._keep)
+        source.addWidget(self.keep_button)
 
         self.preview = DeckView()
         self.strip = FilmStrip()
@@ -187,13 +203,22 @@ class MainWindow(QMainWindow):
         self.gif_panel = GifSearchPanel(self.settings.make_provider)
         self.gif_panel.chosen.connect(self.open_animation)
         self.gif_panel.settings_wanted.connect(self._open_settings)
+        self.theme_panel = ThemePanel()
+        self.theme_panel.chosen.connect(self.open_animation)
+        self.library_panel = LibraryPanel(self.library, self.settings.make_provider, fetch)
+        self.library_panel.chosen.connect(self.open_animation)
         self.pages = QStackedWidget()
         navigation = QVBoxLayout()
         navigation.setContentsMargins(16, 4, 0, 16)
         navigation.setSpacing(4)
         self._page_names = {}
         group = QButtonGroup(self)
-        for name, text, page in (("editor", "Éditeur", self.workspace), ("online", "GIF en ligne", self.gif_panel)):
+        for name, text, page in (
+            ("editor", "Éditeur", self.workspace),
+            ("themes", "Thèmes", self.theme_panel),
+            ("online", "GIF en ligne", self.gif_panel),
+            ("library", "Bibliothèque", self.library_panel),
+        ):
             button = QPushButton(text, objectName="nav", checkable=True)
             button.setFixedWidth(130)
             button.clicked.connect(lambda _=False, n=name: self.show_page(n))
@@ -251,8 +276,10 @@ class MainWindow(QMainWindow):
         button, page = self._page_names[name]
         button.setChecked(True)
         self.pages.setCurrentWidget(page)
-        if page is self.gif_panel:
-            self.gif_panel.activate()
+        if page in (self.gif_panel, self.theme_panel):
+            page.activate()
+        elif page is self.library_panel:
+            page.refresh()
 
     def _open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
@@ -266,21 +293,45 @@ class MainWindow(QMainWindow):
         self._say("Ouverture du fichier…")
         self._importer.submit(lambda: load_media(path))
 
-    def open_animation(self, animation: Animation) -> None:
+    def open_animation(self, animation: Animation, edit: Edit | None = None) -> None:
         self.show_page("editor")
         self.animation = animation
         self.file_label.setText(animation.name)
-        for widget in (self.editor, self.preview.knob):
+        for widget in (self.editor, self.preview.knob, self.keep_button):
             widget.setEnabled(True)
         self._say("")
         self._peek = None
         self._peek_timer.stop()
         self.player.set_playing(True)
         self._refresh_play()
-        self._trim = (0, len(animation.frames) - 1)
+        self._trim = self.editor.trim_for(animation, edit)
         self.strip.set_source(len(animation.frames), [])
         self._thumbnailer.submit(lambda: (animation, thumbnails(animation)))
-        self.editor.load(animation)
+        self.editor.load(animation, edit)
+
+    def _keep(self) -> None:
+        name = self._ask_name(self.animation.name).strip()
+        if name:
+            self.keep_button.setEnabled(False)
+            animation, edit = self.animation, self.editor.edit()
+            self._keeper.submit(lambda: (self.library.save(name, animation, edit), name))
+
+    def _on_kept(self, result: tuple[str, str]) -> None:
+        self.keep_button.setEnabled(True)
+        self._say(f"« {result[1]} » est dans la bibliothèque.", "good")
+
+    def _on_keep_error(self, error: Exception) -> None:
+        self.keep_button.setEnabled(True)
+        self._say(str(error) if isinstance(error, LibraryError) else "Enregistrement impossible.", "bad")
+
+    def _ask_text(self, suggested: str) -> str:
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Garder dans la bibliothèque")
+        dialog.setLabelText("Nom de l'animation")
+        dialog.setTextValue(suggested)
+        dialog.setOkButtonText("Garder")
+        dialog.setCancelButtonText("Annuler")
+        return dialog.textValue() if dialog.exec() else ""
 
     def _choose_file(self) -> None:
         kinds = " ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES | VIDEO_SUFFIXES))

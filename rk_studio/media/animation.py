@@ -24,9 +24,18 @@ class Frame:
 
 
 @dataclass(frozen=True)
+class Origin:
+    """GIF venu d'un service en ligne : on peut le retrouver, mais pas en garder une copie."""
+
+    provider: str
+    id: str
+
+
+@dataclass(frozen=True)
 class Animation:
     frames: tuple[Frame, ...]
     name: str
+    origin: Origin | None = None
 
     @property
     def duration_ms(self) -> int:

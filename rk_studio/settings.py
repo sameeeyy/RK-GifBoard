@@ -57,6 +57,7 @@ class Settings:
         if key.strip():
             self.keys.set(provider, key.strip())
 
-    def make_provider(self) -> GifProvider | None:
-        key = self.keys.get(self.provider)
-        return PROVIDERS[self.provider](key, self.content) if key else None
+    def make_provider(self, code: str | None = None) -> GifProvider | None:
+        code = code or self.provider
+        key = self.keys.get(code) if code in PROVIDERS else None
+        return PROVIDERS[code](key, self.content) if key else None

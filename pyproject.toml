@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pyinstaller", "pytest", "pytest-qt"]
+dev = ["pyinstaller", "pytest", "pytest-qt", "pytest-xdist"]
 
 [tool.setuptools.packages.find]
 include = ["rk_studio*"]

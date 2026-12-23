@@ -1,5 +1,6 @@
 """Réglages de l'animation : cadrage, rythme, texte et couleurs."""
 
+from bisect import bisect_right
 from collections.abc import Callable
 
 from itertools import accumulate
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..media.animation import MAX_IMAGES, Animation, ColorAdjust, Edit, TextLayer, crop_for
+from ..media.animation import MAX_IMAGES, Animation, ColorAdjust, Crop, Edit, TextLayer, crop_for
 
 _POSITIONS = {"En bas": "bottom", "Au milieu": "middle", "En haut": "top"}
 
@@ -141,8 +142,9 @@ class EditorPanel(QTabWidget):
         self.text.textChanged.connect(self._changed)
         self.position.currentIndexChanged.connect(self._changed)
 
-    def load(self, animation: Animation) -> None:
-        """Remet les réglages à zéro pour une nouvelle animation."""
+    def load(self, animation: Animation, edit: Edit | None = None) -> None:
+        """Ouvre une animation, avec des réglages neufs ou ceux qui ont été enregistrés."""
+        edit = edit or Edit()
         self._loading = True
         self._size = animation.frames[0].image.size
         self._ends = list(accumulate(f.duration_ms for f in animation.frames))
@@ -154,18 +156,24 @@ class EditorPanel(QTabWidget):
         moving = len(animation.frames) > 1
         for widget in (self.start, self.start_here, self.end, self.end_here, self.speed, self.max_frames):
             widget.setEnabled(moving)
+        zoom, x, y = self._sliders_for(edit.crop)
+        layer = edit.text or TextLayer("")
         for slider, value in (
-            (self.zoom, 100),
-            (self.pan_x, 500),
-            (self.pan_y, 500),
-            (self.speed, 100),
-            (self.max_frames, MAX_IMAGES),
-            (self.brightness, 100),
-            (self.contrast, 100),
-            (self.saturation, 100),
+            (self.zoom, zoom),
+            (self.pan_x, x),
+            (self.pan_y, y),
+            (self.speed, round(edit.speed * 100)),
+            (self.max_frames, edit.max_frames),
+            (self.text_size, layer.size),
+            (self.brightness, round(edit.color.brightness * 100)),
+            (self.contrast, round(edit.color.contrast * 100)),
+            (self.saturation, round(edit.color.saturation * 100)),
         ):
             slider.setValue(value)
-        self.text.clear()
+        self.text.setText(layer.text)
+        self._text_color = layer.color
+        self.position.setCurrentText(next(k for k, v in _POSITIONS.items() if v == layer.position))
+        self.set_trim(*self.trim_for(animation, edit))
         self._loading = False
         self._refresh_pan()
         self.edited.emit()
@@ -187,6 +195,17 @@ class EditorPanel(QTabWidget):
             max_frames=self.max_frames.value(),
         )
 
+    @staticmethod
+    def trim_for(animation: Animation, edit: Edit | None) -> tuple[int, int]:
+        """Images correspondant aux temps de début et de fin enregistrés."""
+        final = len(animation.frames) - 1
+        if edit is None:
+            return 0, final
+        ends = list(accumulate(f.duration_ms for f in animation.frames))
+        first = min(bisect_right(ends, edit.start_ms), final)
+        last = final if edit.end_ms is None else min(bisect_right(ends, edit.end_ms - 1), final)
+        return first, max(first, last)
+
     def trim(self) -> tuple[int, int]:
         """Première et dernière images gardées, comptées depuis 0."""
         return self.start.value() - 1, self.end.value() - 1
@@ -206,7 +225,17 @@ class EditorPanel(QTabWidget):
             if hidden > 0.001:
                 slider.setValue(slider.value() - round(1000 * step * visible / hidden))
 
-    def _crop(self):
+    def _sliders_for(self, crop: Crop | None) -> tuple[int, int, int]:
+        """Opération inverse de _crop."""
+        full = crop_for(self._size)
+        left, top, right, bottom = crop or full
+        width, height = right - left, bottom - top
+        zoom = round(100 * (full[2] - full[0]) / width)
+        x = round(1000 * left / (1 - width)) if width < 0.999 else 500
+        y = round(1000 * top / (1 - height)) if height < 0.999 else 500
+        return zoom, x, y
+
+    def _crop(self) -> Crop:
         zoom = self.zoom.value() / 100
         left, top, right, bottom = crop_for(self._size, zoom)
         width, height = right - left, bottom - top

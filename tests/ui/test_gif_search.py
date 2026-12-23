@@ -4,6 +4,7 @@ import pytest
 from PIL import Image
 from PySide6.QtCore import Qt
 
+from rk_studio.media.animation import Origin
 from rk_studio.providers import GifPage, GifResult, ProviderError
 from rk_studio.ui.gif_search import GifSearchPanel
 
@@ -23,7 +24,7 @@ def results(start, count):
 
 
 class FakeProvider:
-    name, attribution, placeholder, key_page = "GIPHY", "Powered By GIPHY", "Rechercher sur GIPHY", "https://x/"
+    code, name, attribution, placeholder, key_page = "giphy", "GIPHY", "Powered By GIPHY", "Rechercher sur GIPHY", "https://x/"
 
     def __init__(self):
         self.calls, self.error = [], None
@@ -153,6 +154,7 @@ def test_choosing_a_gif_opens_it_and_leaves_no_copy(bench, tmp_path, monkeypatch
     bench.panel.tiles[3].click()
     bench.qtbot.waitUntil(lambda: bool(bench.opened))
     assert bench.opened[0].name == "Chat 3"
+    assert bench.opened[0].origin == Origin("giphy", "3")
     assert len(bench.opened[0].frames) == 2
     assert "https://x/3/g.gif" in bench.fetched
     assert list(tmp_path.iterdir()) == []

@@ -1,11 +1,12 @@
 from urllib.parse import quote
 
-from .base import PAGE_SIZE, ContentFilter, GifPage, GifResult, HttpProvider, first_secure, number
+from .base import PAGE_SIZE, ContentFilter, GifPage, GifResult, HttpProvider, ProviderError, first_secure, number
 
 _FILTERS = {ContentFilter.FAMILY: "high", ContentFilter.TEEN: "medium", ContentFilter.OFF: "off"}
 
 
 class Klipy(HttpProvider):
+    code = "klipy"
     name = "KLIPY"
     attribution = "Powered by KLIPY"
     placeholder = "Search KLIPY"  # texte imposé par KLIPY
@@ -18,6 +19,16 @@ class Klipy(HttpProvider):
 
     def trending(self, cursor: str | None) -> GifPage:
         return self._page("trending", cursor, {})
+
+    def by_id(self, id: str) -> GifResult:
+        body = self._get(self._url("items"), {"slugs": id})
+        results = self._parse(lambda b: list(filter(None, map(_result, b["data"]["data"]))), body)
+        if not results:
+            raise ProviderError("not_found")
+        return results[0]
+
+    def _url(self, endpoint: str) -> str:
+        return f"https://api.klipy.com/api/v1/{quote(self._key, safe='')}/gifs/{endpoint}"
 
     def _page(self, endpoint: str, cursor: str | None, extra: dict[str, str]) -> GifPage:
         page = int(cursor or 1)
@@ -34,8 +45,7 @@ class Klipy(HttpProvider):
             items = tuple(filter(None, map(_result, data["data"])))
             return GifPage(items, str(page + 1) if data.get("has_next") else None)
 
-        url = f"https://api.klipy.com/api/v1/{quote(self._key, safe='')}/gifs/{endpoint}"
-        return self._parse(parse, self._get(url, params | extra))
+        return self._parse(parse, self._get(self._url(endpoint), params | extra))
 
 
 def _result(item: dict) -> GifResult | None:

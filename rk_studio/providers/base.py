@@ -1,6 +1,7 @@
 """Éléments communs aux fournisseurs de GIF."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Protocol
@@ -14,13 +15,14 @@ TIMEOUT = httpx.Timeout(15)
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
-Kind = Literal["bad_key", "rate_limited", "offline", "invalid_response", "too_big"]
+Kind = Literal["bad_key", "rate_limited", "offline", "invalid_response", "too_big", "not_found"]
 
 _MESSAGES: dict[Kind, str] = {
     "bad_key": "Le service refuse cette clé. Vérifiez-la dans les réglages.",
     "rate_limited": "Trop de recherches pour cette clé. Réessayez dans une heure au plus.",
     "offline": "Connexion impossible. Vérifiez votre accès à Internet.",
     "invalid_response": "Le service a donné une réponse inattendue. Réessayez plus tard ou choisissez un autre GIF.",
+    "not_found": "Ce GIF n'est plus disponible sur le service.",
     "too_big": "Ce GIF est trop lourd : 25 Mo au maximum.",
 }
 
@@ -57,6 +59,7 @@ class GifPage:
 
 
 class GifProvider(Protocol):
+    code: str
     name: str
     attribution: str
     placeholder: str
@@ -64,6 +67,7 @@ class GifProvider(Protocol):
 
     def search(self, query: str, cursor: str | None) -> GifPage: ...
     def trending(self, cursor: str | None) -> GifPage: ...
+    def by_id(self, id: str) -> GifResult: ...
 
 
 class HttpProvider:
@@ -76,12 +80,14 @@ class HttpProvider:
         self._content = content
         self._client = client or httpx.Client(timeout=TIMEOUT)
 
-    def _get(self, url: str, params: dict[str, str | int]) -> dict:
+    def _get(self, url: str, params: dict[str, str | int], missing: int | None = None) -> dict:
         kind: Kind | None = None
         body = None
         try:
             response = self._client.get(url, params=params)
-            if response.status_code in self._bad_key_codes:
+            if response.status_code == missing:
+                kind = "not_found"
+            elif response.status_code in self._bad_key_codes:
                 kind = "bad_key"
             elif response.status_code == 429:
                 kind = "rate_limited"
@@ -100,7 +106,7 @@ class HttpProvider:
             raise ProviderError("invalid_response")
         return body
 
-    def _parse(self, parse, body: dict) -> GifPage:
+    def _parse[T](self, parse: Callable[[dict], T], body: dict) -> T:
         try:
             return parse(body)
         except (KeyError, TypeError, ValueError, AttributeError):
