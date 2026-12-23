@@ -19,7 +19,14 @@ MIN_DELAY_MS = 180
 ACK_TIMEOUT_MS = 8000
 RETRIES = 3
 
+# Mesuré sur le clavier : 13,7 s pour 1 image, 775 s pour 60.
+_SECONDS_PER_FRAME = 12.9
+
 Reason = Literal["timeout", "rejected", "unplugged"]
+
+
+def estimate_seconds(frame_count: int) -> float:
+    return 1 + _SECONDS_PER_FRAME * frame_count
 
 
 class UploadFailed(Exception):

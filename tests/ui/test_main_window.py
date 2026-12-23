@@ -1,0 +1,263 @@
+import ast
+import threading
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+from PySide6.QtGui import QDropEvent
+
+import rk_studio
+from rk_studio.history import UploadHistory
+from rk_studio.media.animation import Animation, Frame
+from rk_studio.protocol.discovery import DeviceInfo, Selection
+from rk_studio.protocol.transport import FakeTransport, accept, reject
+from rk_studio.ui.main_window import MainWindow
+from rk_studio.ui.upload_controller import UploadController
+
+S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
+
+
+def animation(*colors, duration=1000):
+    return Animation(tuple(Frame(Image.new("RGB", (320, 172), c), duration) for c in colors), "test")
+
+
+class Bench:
+    def __init__(self, qtbot, tmp_path):
+        self.qtbot, self.selection, self.rk = qtbot, Selection("ready", S98), False
+        self.transport, self.opened, self.answer, self.questions = FakeTransport(), [], True, []
+        self.history = UploadHistory(tmp_path / "history.json")
+        controller = UploadController(
+            lambda: self.selection, self.open, rk_software_running=lambda: self.rk, sleep=lambda s: None
+        )
+        self.window = MainWindow(controller, self.history, confirm=self.confirm)
+        qtbot.addWidget(self.window)
+        self.window.show()
+
+    def open(self, device):
+        self.opened.append(device)
+        return self.transport
+
+    def confirm(self, title, text):
+        self.questions.append(text)
+        return self.answer
+
+    def load(self, clip=None):
+        self.window.open_animation(clip or animation("red", "blue"))
+        self.qtbot.waitUntil(lambda: self.window.clip is not None)
+        self.window.refresh_device()
+
+    def click(self):
+        self.qtbot.mouseClick(self.window.send_button, Qt.MouseButton.LeftButton)
+
+    def send(self):
+        with self.qtbot.waitSignal(self.window.controller.finished):
+            self.click()
+
+    def pause_at(self, n):
+        reached, release = threading.Event(), threading.Event()
+
+        def script(i, report):
+            if i == n:
+                reached.set()
+                release.wait(5)
+            return accept(i, report)
+
+        self.transport = FakeTransport(script)
+        return reached, release
+
+
+@pytest.fixture
+def bench(qtbot, tmp_path):
+    return Bench(qtbot, tmp_path)
+
+
+def test_one_click_sends_the_animation_once(bench):
+    bench.load()
+    assert bench.opened == []
+    bench.send()
+    assert len(bench.opened) == 1
+    assert len(bench.transport.sent) == 432
+    assert bench.history.count == 1
+    assert bench.questions == []
+
+
+@pytest.mark.parametrize(
+    "selection, text",
+    [
+        (Selection("absent", None), "Branchez"),
+        (Selection("wireless_only", None), "câble"),
+        (Selection("unsupported", None), "pris en charge"),
+    ],
+)
+def test_send_is_disabled_with_the_reason(bench, selection, text):
+    bench.selection = selection
+    bench.load()
+    assert not bench.window.send_button.isEnabled()
+    assert text in bench.window.reason_label.text()
+
+
+def test_send_is_disabled_while_rk_software_runs(bench):
+    bench.rk = True
+    bench.load()
+    assert not bench.window.send_button.isEnabled()
+    assert "DeviceDriver.exe" in bench.window.reason_label.text()
+
+
+def test_send_is_disabled_without_animation(bench):
+    assert not bench.window.send_button.isEnabled()
+    assert bench.window.reason_label.text()
+
+
+def test_unknown_version_asks_first(bench):
+    bench.selection = Selection("unknown_version", replace(S98, version=0x7018))
+    bench.load()
+    bench.answer = False
+    bench.click()
+    assert "7018" in bench.questions[0]
+    assert bench.opened == []
+    bench.answer = True
+    bench.send()
+    assert len(bench.opened) == 1
+
+
+def test_identical_content_asks_first(bench):
+    bench.load()
+    bench.send()
+    bench.answer = False
+    bench.click()
+    assert len(bench.questions) == 1
+    assert len(bench.opened) == 1
+    bench.load(animation("green"))
+    bench.qtbot.waitUntil(lambda: len(bench.window.clip.images) == 1)
+    bench.send()
+    assert len(bench.questions) == 1
+    assert len(bench.opened) == 2
+
+
+def test_counter_ignores_failures(bench):
+    bench.transport = FakeTransport(reject)
+    bench.load()
+    with bench.qtbot.waitSignal(bench.window.controller.failed):
+        bench.click()
+    assert bench.history.count == 0
+    assert "refusé" in bench.window.message_label.text()
+    assert bench.window.send_button.isEnabled()
+
+
+def test_second_click_does_nothing_and_cancel_works(bench):
+    reached, release = bench.pause_at(20)
+    bench.load()
+    with bench.qtbot.waitSignal(bench.window.controller.finished) as signal:
+        bench.click()
+        assert reached.wait(5)
+        bench.window.send()
+        bench.click()
+        bench.qtbot.mouseClick(bench.window.cancel_button, Qt.MouseButton.LeftButton)
+        release.set()
+    assert signal.args == ["cancelled"]
+    assert len(bench.opened) == 1
+    assert bench.history.count == 0
+
+
+def test_closing_during_upload_asks_then_cancels(bench):
+    reached, release = bench.pause_at(20)
+    bench.load()
+    bench.click()
+    assert reached.wait(5)
+    bench.answer = False
+    bench.window.close()
+    assert bench.window.isVisible() and len(bench.questions) == 1
+    bench.answer = True
+    bench.window.close()
+    assert bench.window.isVisible()
+    release.set()
+    bench.qtbot.waitUntil(lambda: not bench.window.isVisible())
+    assert bench.transport.sent[-1][8] == 0x80
+    assert bench.transport.closed
+
+
+def test_closing_when_idle_does_not_ask(bench):
+    bench.window.close()
+    assert not bench.window.isVisible() and bench.questions == []
+
+
+def test_what_was_sent_is_what_was_previewed(bench):
+    bench.load(animation((255, 130, 3)))
+    assert bench.window.preview.current_image().getpixel((0, 0)) == (255, 130, 0)
+    bench.send()
+    assert bench.transport.sent[1][8:10].hex() == "fc00"
+
+
+def test_edits_change_the_result(bench):
+    bench.load(animation(*["red", "blue"] * 5))
+    bench.window.editor.max_frames.setValue(4)
+    bench.qtbot.waitUntil(lambda: len(bench.window.clip.images) == 4)
+    assert bench.window.clip.delay_ms == 2500
+    bench.window.editor.speed.setValue(200)
+    bench.qtbot.waitUntil(lambda: bench.window.clip.delay_ms == 1250)
+    assert "4 images" in bench.window.summary_label.text()
+
+
+def test_send_waits_for_the_preview_to_be_current(bench):
+    bench.load(animation(*["red", "blue"] * 5))
+    bench.window.editor.max_frames.setValue(4)
+    assert not bench.window.send_button.isEnabled()
+    bench.qtbot.waitUntil(lambda: bench.window.send_button.isEnabled())
+    assert len(bench.window.clip.images) == 4
+
+
+def test_dropping_a_file_opens_it(bench, tmp_path):
+    path = tmp_path / "vert.png"
+    Image.new("RGB", (400, 400), (0, 255, 0)).save(path)
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(path))])
+    bench.window.dropEvent(
+        QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    )
+    bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
+    assert bench.window.clip.images[0].getpixel((9, 9)) == (0, 255, 0)
+    assert bench.opened == []
+
+
+def test_bad_file_shows_a_message_and_keeps_the_current_animation(bench, tmp_path):
+    bench.load()
+    before = bench.window.clip
+    (tmp_path / "a.gif").write_bytes(b"nope")
+    bench.window.open_file(tmp_path / "a.gif")
+    bench.qtbot.waitUntil(lambda: "image lisible" in bench.window.message_label.text())
+    assert bench.window.clip is before
+
+
+def test_time_button_sends_one_packet(bench):
+    bench.window.refresh_device()
+    with bench.qtbot.waitSignal(bench.window.controller.finished):
+        bench.qtbot.mouseClick(bench.window.time_button, Qt.MouseButton.LeftButton)
+    assert [r[1] for r in bench.transport.sent] == [0x0B]
+    assert bench.history.count == 0
+
+
+def test_ui_and_media_do_not_know_the_packets():
+    root = Path(rk_studio.__file__).parent
+    for path in [*root.glob("ui/*.py"), *root.glob("media/*.py")]:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                names = {f"{node.module}.{a.name}" for a in node.names} | {node.module or ""}
+                assert not any(n.endswith("packets") for n in names), path
+
+
+def test_nothing_overlaps_at_the_minimum_size(bench):
+    bench.load()
+    window = bench.window
+    window.resize(window.minimumSize())
+    bench.qtbot.wait(50)
+    assert window.preview.geometry().bottom() < window.strip.geometry().top()
+    assert window.strip.geometry().bottom() < window.editor.geometry().top()
+
+
+def test_play_button_is_only_for_moving_animations(bench):
+    bench.load(animation("red"))
+    assert not bench.window.play_button.isEnabled()
+    bench.load(animation("red", "blue"))
+    bench.qtbot.waitUntil(lambda: bench.window.play_button.isEnabled())

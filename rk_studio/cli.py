@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import TextIO
 
 from .media.convert import to_rgb565
+from .messages import FAILURES, RK_RUNNING, describe
 from .protocol import discovery
-from .protocol.discovery import DeviceInfo, Selection, select_device
+from .protocol.discovery import DeviceInfo, select_device
 from .protocol.packets import MAX_FRAMES
 from .protocol.transport import DeviceGone, FakeTransport, HidTransport, Transport
 from .protocol.upload import UploadFailed, UploadSession
@@ -18,27 +19,6 @@ from .testcard import test_card
 
 CONFIRMATION = "ENVOYER"
 TEST_DELAY_MS = 1000
-
-_FAILURES = {
-    "timeout": "Le clavier n'a pas répondu à temps. L'envoi est arrêté.",
-    "rejected": "Le clavier a refusé les données. L'envoi est arrêté.",
-    "unplugged": "La liaison avec le clavier est coupée (câble débranché ?). L'envoi est arrêté.",
-}
-
-
-def describe(selection: Selection) -> str:
-    match selection.status:
-        case "ready":
-            return f"S98 français branché en USB, version {selection.device.version:04X} : prêt."
-        case "unknown_version":
-            return f"S98 branché en USB, mais version inconnue ({selection.device.version:04X}, attendu 7017)."
-        case "wireless_only":
-            return "Clavier vu en sans fil seulement. L'écran demande le câble USB."
-        case "absent":
-            return "Aucun clavier Royal Kludge trouvé. Branchez le S98 avec son câble USB."
-        case "unsupported":
-            return "Un appareil proche a été trouvé, mais il n'est pas pris en charge."
-
 
 def _frame_count(text: str) -> int:
     count = int(text)
@@ -86,7 +66,7 @@ def main(
 
     def ready_device() -> DeviceInfo | None:
         if rk_software_running():
-            print("Envoi refusé : fermez d'abord le logiciel RK (DeviceDriver.exe).")
+            print(f"Envoi refusé. {RK_RUNNING}")
             return None
         selection = select_device(list_devices())
         if selection.status != "ready":
@@ -113,7 +93,7 @@ def main(
     try:
         transport = open_transport(device)
     except DeviceGone:
-        print("Impossible d'ouvrir le clavier (débranché, ou utilisé par un autre programme ?). Rien n'a été envoyé.")
+        print(FAILURES["open"])
         return 3
     try:
         return _upload(transport, frames, sleep)
@@ -164,7 +144,7 @@ def _upload(transport: Transport, frames: list[bytes], sleep: Callable[[float], 
     try:
         result = UploadSession(timed, sleep=sleep).run(frames, TEST_DELAY_MS, progress, lambda: interrupted)
     except UploadFailed as error:
-        print(f"\n{_FAILURES[error.reason]}")
+        print(f"\n{FAILURES[error.reason]}")
         return 3
     finally:
         signal.signal(signal.SIGINT, previous)

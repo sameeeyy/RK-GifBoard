@@ -1,0 +1,75 @@
+"""Petits appels à Windows : volume actuel et blocage de la mise en veille."""
+
+import ctypes
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from ctypes import wintypes
+
+_ES_CONTINUOUS = 0x80000000
+_ES_SYSTEM_REQUIRED = 0x00000001
+
+
+@contextmanager
+def keep_awake() -> Iterator[None]:
+    """Empêche la mise en veille du PC. À utiliser dans le fil qui fait le travail."""
+    set_state = ctypes.windll.kernel32.SetThreadExecutionState
+    set_state.argtypes, set_state.restype = [wintypes.DWORD], wintypes.DWORD
+    set_state(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
+    try:
+        yield
+    finally:
+        set_state(_ES_CONTINUOUS)
+
+
+def _guid(text: str):
+    return (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
+
+
+def _call(interface, index: int, *args) -> None:
+    """Appelle la méthode numéro `index` d'une interface COM."""
+    table = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    types = [type(a) if isinstance(a, ctypes._SimpleCData) else ctypes.c_void_p for a in args]
+    method = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, *types)(table[index])
+    method(interface, *args)
+
+
+def _release(interface) -> None:
+    if interface:
+        table = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])(interface)
+
+
+def system_volume(default: int = 50) -> int:
+    """Volume principal de Windows, de 0 à 100. Lecture seule."""
+    ole32 = ctypes.OleDLL("ole32")
+    try:
+        ole32.CoInitializeEx(None, 0)
+        initialized = True
+    except OSError:
+        initialized = False  # COM est déjà démarré autrement dans ce fil
+    enumerator, device, volume = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    try:
+        ole32.CoCreateInstance(
+            _guid("BCDE0395-E52F-467C-8E3D-C4579291692E"),
+            None,
+            23,
+            _guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),
+            ctypes.byref(enumerator),
+        )
+        # IMMDeviceEnumerator::GetDefaultAudioEndpoint(sortie, usage général)
+        _call(enumerator, 4, ctypes.c_int(0), ctypes.c_int(0), ctypes.addressof(device))
+        # IMMDevice::Activate(IAudioEndpointVolume)
+        endpoint = _guid("5CDF2C82-841E-4546-9722-0CF74078229A")
+        _call(device, 3, ctypes.addressof(endpoint), ctypes.c_uint(23), None, ctypes.addressof(volume))
+        level = ctypes.c_float()
+        # IAudioEndpointVolume::GetMasterVolumeLevelScalar
+        _call(volume, 9, ctypes.addressof(level))
+        return min(max(round(level.value * 100), 0), 100)
+    except OSError:
+        return default
+    finally:
+        for interface in (volume, device, enumerator):
+            _release(interface)
+        if initialized:
+            ole32.CoUninitialize()
