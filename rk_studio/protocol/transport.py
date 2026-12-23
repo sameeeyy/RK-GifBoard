@@ -1,0 +1,78 @@
+"""Accès au clavier : interface commune, garde-fou et clavier simulé."""
+
+from collections.abc import Callable
+from typing import Protocol
+
+from .packets import ALLOWED_COMMANDS, CMD_FRAME, REPORT_ID, REPORT_SIZE
+
+
+class DeviceGone(Exception):
+    """Le clavier ne répond plus au niveau USB, le plus souvent parce qu'il est débranché."""
+
+
+class ForbiddenReport(Exception):
+    """Rapport hors de la liste autorisée : il ne doit jamais atteindre le clavier."""
+
+
+class Transport(Protocol):
+    def send(self, report: bytes) -> None: ...
+    def read(self, timeout_ms: int) -> bytes | None: ...
+    def drain(self) -> None: ...
+    def close(self) -> None: ...
+
+
+def check_report(report: bytes) -> None:
+    if len(report) != REPORT_SIZE:
+        raise ForbiddenReport(f"taille {len(report)}, attendu {REPORT_SIZE}")
+    if report[0] != REPORT_ID:
+        raise ForbiddenReport(f"identifiant de rapport {report[0]:#04x}")
+    if report[1] not in ALLOWED_COMMANDS:
+        raise ForbiddenReport(f"commande {report[1]:#04x}")
+
+
+# Une réponse simulée reçoit le numéro d'envoi et le rapport, et rend les rapports
+# que le clavier renverrait. Elle peut aussi lever DeviceGone.
+Reply = Callable[[int, bytes], list[bytes]]
+
+
+def _ack(report: bytes, accepted: bool) -> bytes:
+    index = report[4] if report[1] == CMD_FRAME else 0
+    return bytes([REPORT_ID, 0x0A, 6, accepted, index, 0, 0, 0])
+
+
+def accept(n: int, report: bytes) -> list[bytes]:
+    return [_ack(report, True)]
+
+
+def reject(n: int, report: bytes) -> list[bytes]:
+    return [_ack(report, False)]
+
+
+def silent(n: int, report: bytes) -> list[bytes]:
+    return []
+
+
+class FakeTransport:
+    """Clavier simulé, pour les tests et le mode simulation."""
+
+    def __init__(self, script: Reply | None = None):
+        self._script = script or accept
+        self.sent: list[bytes] = []
+        self.queue: list[bytes] = []
+        self.timeouts: list[int] = []
+        self.closed = False
+
+    def send(self, report: bytes) -> None:
+        check_report(report)
+        self.sent.append(report)
+        self.queue += self._script(len(self.sent) - 1, report)
+
+    def read(self, timeout_ms: int) -> bytes | None:
+        self.timeouts.append(timeout_ms)
+        return self.queue.pop(0) if self.queue else None
+
+    def drain(self) -> None:
+        self.queue.clear()
+
+    def close(self) -> None:
+        self.closed = True
