@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rk-studio"
+version = "0.1.0"
+description = "Studio d'images et d'animations pour l'écran du RK S98"
+requires-python = ">=3.13"
+dependencies = [
+    "av",
+    "hidapi",
+    "httpx",
+    "keyring",
+    "pillow",
+    "psutil",
+    "PySide6",
+]
+
+[project.optional-dependencies]
+dev = ["pyinstaller", "pytest", "pytest-qt"]
+
+[tool.setuptools.packages.find]
+include = ["rk_studio*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--import-mode=importlib"
