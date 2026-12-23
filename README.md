@@ -1,6 +1,6 @@
 # RK Studio
 
-[![CI](https://github.com/sameeeyy/RK-Keyboard-OS/actions/workflows/ci.yml/badge.svg)](https://github.com/sameeeyy/RK-Keyboard-OS/actions/workflows/ci.yml)
+[![CI](https://github.com/sameeeyy/RK-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/sameeeyy/RK-Studio/actions/workflows/ci.yml)
 
 Créez et envoyez des images et des animations sur l'écran du clavier **Royal Kludge RK S98** (version française, branché en USB).
 
@@ -13,8 +13,8 @@ Projet indépendant, sans lien avec Royal Kludge.
 Il faut Windows, [Python 3.13](https://www.python.org/downloads/) ou plus récent, et Git.
 
 ```powershell
-git clone https://github.com/sameeeyy/RK-Keyboard-OS.git
-cd RK-Keyboard-OS
+git clone https://github.com/sameeeyy/RK-Studio.git
+cd RK-Studio
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m rk_studio
