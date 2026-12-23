@@ -187,8 +187,16 @@ Les étapes 3 à 5 ne démarrent que si l'étape 2 réussit.
 ## À confirmer sur le clavier
 
 Essai du 2026-12-23, lancé par l'utilisateur, firmware `7017` : **1 image envoyée, affichage correct** (confirmé par
-l'utilisateur). Durée 13,7 s, soit environ 60 ms par paquet. À ce rythme, 60 images prendraient environ 13 min : cause à
-mesurer (écriture ou attente de la réponse) lors de l'essai à 2 images. Reste à confirmer :
+l'utilisateur). Durée 13,7 s.
+
+Deuxième essai le même jour : **2 images, animation correcte** (confirmé par l'utilisateur, délai demandé 1000 ms).
+Durée 26,6 s, 432 paquets, donc aucun renvoi. En moyenne par paquet : écriture 15,8 ms, attente de l'accusé 44,0 ms.
+
+Conséquence : compter environ **13 s par image**, soit 2 min 10 pour 10 images et 13 min pour 60 (extrapolé). Le
+programme attend surtout le clavier. L'interface doit annoncer cette durée avant l'envoi et faciliter la réduction du
+nombre d'images. Envoyer sans attendre les accusés est exclu : le logiciel RK ne le fait pas.
+
+Reste à confirmer :
 
 - Durée réelle d'un envoi de 60 images.
 - Comportement après annulation : ancienne animation, écran vide ou autre.
