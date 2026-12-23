@@ -52,7 +52,7 @@ def _start_log() -> None:
     sys.excepthook = lambda *error: logging.critical("Erreur imprévue", exc_info=error)
 
 
-def main(simulation: bool = False) -> int:
+def main(simulation: bool = False, file: str | None = None) -> int:
     _start_log()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("RK Studio")
@@ -62,4 +62,6 @@ def main(simulation: bool = False) -> int:
     window = create_window(simulation)
     window.resize(1140, 820)
     window.show()
+    if file:
+        window.open_file(Path(file))
     return app.exec()

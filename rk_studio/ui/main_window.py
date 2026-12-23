@@ -273,6 +273,8 @@ class MainWindow(QMainWindow):
         page.addLayout(middle, 1)
         page.addWidget(footer)
         self.setCentralWidget(central)
+        # Jamais un bouton d'envoi au départ : la touche Espace le déclencherait.
+        self.open_button.setFocus()
         for widget in (self.editor, self.play_button, self.preview.knob):
             widget.setEnabled(False)
 

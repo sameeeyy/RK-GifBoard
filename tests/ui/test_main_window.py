@@ -384,3 +384,9 @@ def test_names_from_the_internet_are_never_read_as_markup(bench):
     labels = [window.file_label, window.message_label, window.gif_panel.heading, window.gif_panel.status, window.library_panel.status]
     assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels)
     assert "<img" not in plain_tooltip("<img src='x'>")
+
+
+def test_a_key_press_at_startup_sends_nothing(bench):
+    bench.window.activateWindow()
+    bench.qtbot.waitUntil(lambda: bench.window.focusWidget() is not None)
+    assert bench.window.focusWidget() is bench.window.open_button

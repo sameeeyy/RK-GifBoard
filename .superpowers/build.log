@@ -1,11 +1,5 @@
-﻿powershell : 412 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
-Au caractère Ligne:1 : 587
-+ ... tch {} } }; powershell -NoProfile -ExecutionPolicy Bypass -File packa ...
-+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (412 INFO: PyIns... hooks: 2026.11:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-412 INFO: Python: 3.13.5
-460 INFO: Platform: Windows-11-10.0.26300-SP0
-461 INFO: Python environment: D:\Windows\Desktop\Etudes et autres documents\Projets Python\RK-Keyboard-OS\.venv
-462 INFO: wrote build\RK Studio.spec
+303 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
+304 INFO: Python: 3.13.5
+347 INFO: Platform: Windows-11-10.0.26300-SP0
+347 INFO: Python environment: D:\Windows\Desktop\Etudes et autres documents\Projets Python\RK-Keyboard-OS\.venv
+347 INFO: wrote build\RK Studio.spec
