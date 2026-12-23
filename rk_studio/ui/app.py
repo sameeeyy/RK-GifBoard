@@ -1,10 +1,13 @@
 """Démarrage de l'application."""
 
+import logging
 import os
 import sys
 import time
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from ..history import UploadHistory
@@ -39,10 +42,22 @@ def create_window(simulation: bool) -> MainWindow:
     return MainWindow(controller, UploadHistory(data_folder() / "history.json"), settings, library)
 
 
+def _start_log() -> None:
+    """Le programme Windows n'a pas de console : les erreurs vont dans un petit fichier."""
+    folder = data_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(folder / "journal.txt", maxBytes=200_000, backupCount=1, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s : %(message)s"))
+    logging.basicConfig(level=logging.WARNING, handlers=[handler])
+    sys.excepthook = lambda *error: logging.critical("Erreur imprévue", exc_info=error)
+
+
 def main(simulation: bool = False) -> int:
+    _start_log()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("RK Studio")
     app.setStyle("Fusion")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
     app.setStyleSheet(style.SHEET)
     window = create_window(simulation)
     window.resize(1140, 820)

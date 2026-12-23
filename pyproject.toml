@@ -23,6 +23,9 @@ dev = ["pyinstaller", "pytest", "pytest-qt", "pytest-xdist"]
 [tool.setuptools.packages.find]
 include = ["rk_studio*"]
 
+[tool.setuptools.package-data]
+rk_studio = ["ui/icon.png"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

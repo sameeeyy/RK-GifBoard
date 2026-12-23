@@ -1,10 +1,12 @@
+import os
+
 import pytest
 
 from rk_studio.protocol.discovery import DeviceInfo
 from rk_studio.protocol.packets import AnimState, animation_packet
 from rk_studio.protocol.transport import DeviceGone, ForbiddenReport, HidTransport
 
-DEVICE = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
+DEVICE = DeviceInfo(b"s98-%d" % os.getpid(), 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 PACKET = animation_packet(AnimState.START, 1, 0)
 
 
@@ -45,12 +47,14 @@ def handle():
 
 @pytest.fixture
 def transport(handle):
-    return HidTransport(DEVICE, open_handle=lambda: handle)
+    opened = HidTransport(DEVICE, open_handle=lambda: handle)
+    yield opened
+    opened.close()
 
 
 def test_sends_the_report_to_the_selected_device(transport, handle):
     transport.send(PACKET)
-    assert handle.path == b"s98"
+    assert handle.path == DEVICE.path
     assert handle.sent == [PACKET]
 
 
@@ -95,3 +99,17 @@ def test_open_error_means_device_gone(handle):
 def test_close(transport, handle):
     transport.close()
     assert handle.closed
+
+
+def test_only_one_program_can_hold_the_keyboard(transport):
+    with pytest.raises(DeviceGone):
+        HidTransport(DEVICE, open_handle=Handle)
+    transport.close()
+    HidTransport(DEVICE, open_handle=Handle).close()
+
+
+def test_failed_opening_does_not_keep_the_keyboard(handle):
+    handle.gone = True
+    with pytest.raises(DeviceGone):
+        HidTransport(DEVICE, open_handle=lambda: handle)
+    HidTransport(DEVICE, open_handle=Handle).close()

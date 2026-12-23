@@ -10,3 +10,5 @@ previews/
 .idea/
 .vscode/
 test-image.png
+build/
+dist/

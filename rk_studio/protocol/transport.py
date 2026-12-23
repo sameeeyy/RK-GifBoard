@@ -1,10 +1,12 @@
 """Accès au clavier : interface commune, garde-fou et clavier simulé."""
 
+import hashlib
 from collections.abc import Callable
 from typing import Protocol
 
 import hid
 
+from ..windows import SingleUse
 from .discovery import DeviceInfo
 from .packets import ALLOWED_COMMANDS, CMD_FRAME, REPORT_ID, REPORT_SIZE
 
@@ -39,11 +41,17 @@ class HidTransport:
     _INPUT_SIZE = 8
 
     def __init__(self, device: DeviceInfo, open_handle: Callable[[], "hid.device"] | None = None):
+        try:
+            # Un second RK Studio ne doit pas écrire en même temps.
+            self._lock = SingleUse(f"RK Studio {hashlib.sha256(device.path).hexdigest()}")
+        except OSError as error:
+            raise DeviceGone("clavier déjà utilisé") from error
         self._handle = (open_handle or hid.device)()
         try:
             self._handle.open_path(device.path)
             self._handle.set_nonblocking(1)
         except OSError as error:
+            self._lock.release()
             raise DeviceGone("ouverture impossible") from error
 
     def send(self, report: bytes) -> None:
@@ -63,6 +71,7 @@ class HidTransport:
 
     def close(self) -> None:
         self._handle.close()
+        self._lock.release()
 
 
 # Une réponse simulée reçoit le numéro d'envoi et le rapport, et rend les rapports

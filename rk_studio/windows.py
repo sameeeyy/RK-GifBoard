@@ -22,6 +22,28 @@ def keep_awake() -> Iterator[None]:
         set_state(_ES_CONTINUOUS)
 
 
+class SingleUse:
+    """Nom réservé dans Windows : OSError si un autre programme le tient déjà."""
+
+    _ALREADY_EXISTS = 183
+
+    def __init__(self, name: str):
+        self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._kernel32.CreateMutexW.restype = wintypes.HANDLE
+        self._kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        self._kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._handle = self._kernel32.CreateMutexW(None, False, name)
+        error = ctypes.get_last_error()
+        if not self._handle or error == self._ALREADY_EXISTS:
+            self.release()
+            raise OSError("déjà utilisé")
+
+    def release(self) -> None:
+        if self._handle:
+            self._kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
 def _guid(text: str):
     return (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
 
