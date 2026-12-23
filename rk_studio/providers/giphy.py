@@ -1,6 +1,16 @@
 from urllib.parse import quote
 
-from .base import MAX_GIF_BYTES, PAGE_SIZE, ContentFilter, GifPage, GifResult, HttpProvider, ProviderError, first_secure, number
+from .base import (
+    MAX_GIF_BYTES,
+    PAGE_SIZE,
+    ContentFilter,
+    GifPage,
+    GifResult,
+    HttpProvider,
+    ProviderError,
+    first_secure,
+    number,
+)
 
 _RATINGS = {ContentFilter.FAMILY: "g", ContentFilter.TEEN: "pg-13", ContentFilter.OFF: "r"}
 

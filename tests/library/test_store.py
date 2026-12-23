@@ -31,7 +31,7 @@ def test_round_trip(store):
     assert edit == EDIT
     assert animation.name == "Mon chat"
     assert [f.duration_ms for f in animation.frames] == [120, 480]
-    for saved, original in zip(animation.frames, CLIP.frames):
+    for saved, original in zip(animation.frames, CLIP.frames, strict=True):
         assert max(high for _, high in ImageChops.difference(saved.image, original.image).getextrema()) <= 4
 
 

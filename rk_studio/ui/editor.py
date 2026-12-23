@@ -2,7 +2,6 @@
 
 from bisect import bisect_right
 from collections.abc import Callable
-
 from itertools import accumulate
 from math import ceil
 

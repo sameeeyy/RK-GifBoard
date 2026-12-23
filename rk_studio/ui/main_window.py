@@ -31,9 +31,9 @@ from ..library.store import LibraryError, LibraryStore
 from ..media.animation import Animation, Edit, render, still
 from ..media.convert import from_rgb565, to_rgb565
 from ..media.importer import IMAGE_SUFFIXES, VIDEO_SUFFIXES, MediaError, load_media
-from ..providers.download import fetch
 from ..protocol.discovery import Selection
 from ..protocol.upload import estimate_seconds
+from ..providers.download import fetch
 from ..settings import Settings
 from .editor import EditorPanel
 from .gif_search import GifSearchPanel

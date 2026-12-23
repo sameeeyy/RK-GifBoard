@@ -133,4 +133,4 @@ def _load_video(path: Path) -> tuple[Frame, ...]:
     if not images:
         raise MediaError("Cette vidéo ne contient aucune image lisible.")
     ends = [*starts[1:], max(end, starts[-1] + 1)]
-    return tuple(Frame(image, stop - start) for image, start, stop in zip(images, starts, ends))
+    return tuple(Frame(image, stop - start) for image, start, stop in zip(images, starts, ends, strict=True))

@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pyinstaller", "pytest", "pytest-qt", "pytest-xdist"]
+dev = ["pre-commit", "pyinstaller", "pytest", "pytest-qt", "pytest-xdist"]
 
 [tool.setuptools.packages.find]
 include = ["rk_studio*"]
@@ -31,3 +31,15 @@ rk_studio = ["ui/icon.png"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--import-mode=importlib"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+# S : les contrôles de sécurité de Bandit
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]

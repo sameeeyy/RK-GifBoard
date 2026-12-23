@@ -31,7 +31,7 @@ class Neon(LoopTheme):
 
 def _light(image: Image.Image, shape: Image.Image, color, power: float) -> Image.Image:
     for radius, strength in ((14, 1.3), (5, 0.9)):
-        halo = shape.filter(ImageFilter.GaussianBlur(radius)).point(lambda v: min(255, round(v * strength)))
+        halo = shape.filter(ImageFilter.GaussianBlur(radius)).point(lambda v, strength=strength: min(255, round(v * strength)))
         layer = Image.composite(Image.new("RGB", SCREEN_SIZE, dark(color, power)), Image.new("RGB", SCREEN_SIZE), halo)
         image = ImageChops.screen(image, layer)
     core = dark(mix(color, (255, 255, 255), 0.55 * power), 0.4 + 0.6 * power)

@@ -113,7 +113,8 @@ def test_packet_accepted_on_last_retry_continues():
 
 
 def test_wrong_index_is_a_rejection():
-    wrong = lambda i, r: [bytes([9, 0x0A, 6, 1, 77, 0, 0, 0])]
+    def wrong(i, r):
+        return [bytes([9, 0x0A, 6, 1, 77, 0, 0, 0])]
     t = FakeTransport(lambda i, r: (wrong if r[1] == 0x0C else accept)(i, r))
     with pytest.raises(UploadFailed) as e:
         run(t)
@@ -124,7 +125,8 @@ def test_wrong_index_is_a_rejection():
 
 def control_byte4(value, accepted=1):
     """Le clavier met une valeur quelconque dans l'octet 4 des accusés de contrôle."""
-    odd = lambda i, r: [bytes([9, 0x0A, 6, accepted, value, 0, 0, 0])]
+    def odd(i, r):
+        return [bytes([9, 0x0A, 6, accepted, value, 0, 0, 0])]
     return lambda i, r: (odd if r[1] == 0x0D else accept)(i, r)
 
 

@@ -1,7 +1,8 @@
+from functools import cache
+from itertools import pairwise
+
 import pytest
 from PIL import ImageChops, ImageStat
-
-from functools import cache
 
 from rk_studio.themes import THEMES
 
@@ -27,7 +28,7 @@ def test_loop_fits_the_screen_and_joins_smoothly(theme, text):
     assert 2 <= len(images) <= 60
     assert all(i.size == (320, 172) and i.mode == "RGB" for i in images)
     assert all(f.duration_ms >= 180 for f in animation.frames)
-    steps = [difference(a, b) for a, b in zip(images, images[1:])]
+    steps = [difference(a, b) for a, b in pairwise(images)]
     assert min(steps) > 0
     assert difference(images[-1], images[0]) <= 2 * sum(steps) / len(steps)
 

@@ -32,7 +32,7 @@ class LoopTheme:
 
 
 def mix(a: Color, b: Color, amount: float) -> Color:
-    return tuple(round(x + (y - x) * amount) for x, y in zip(a, b))
+    return tuple(round(x + (y - x) * amount) for x, y in zip(a, b, strict=True))
 
 
 def dark(color: Color, amount: float) -> Color:

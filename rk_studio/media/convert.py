@@ -17,8 +17,8 @@ _BLUE_LOW = _table(lambda b: b >> 3)
 # Sens inverse : les bits forts sont recopiés en bas, pour que le blanc reste 255.
 _HIGH_RED = _table(lambda h: (h & 0xF8) | (h >> 5))
 _HIGH_GREEN = _table(lambda h: ((h & 0x07) << 5) | ((h & 0x07) >> 1))
-_LOW_GREEN = _table(lambda l: (l & 0xE0) >> 3)
-_LOW_BLUE = _table(lambda l: ((l & 0x1F) << 3) | ((l & 0x1F) >> 2))
+_LOW_GREEN = _table(lambda low: (low & 0xE0) >> 3)
+_LOW_BLUE = _table(lambda low: ((low & 0x1F) << 3) | ((low & 0x1F) >> 2))
 
 
 def _merge(a: bytes, b: bytes) -> bytes:

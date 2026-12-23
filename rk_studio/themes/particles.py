@@ -20,7 +20,7 @@ class Particles(LoopTheme):
         image = Image.composite(Image.new("RGB", SCREEN_SIZE, dark(night, 0.75)), Image.new("RGB", SCREEN_SIZE, dark(night, 0.12)), sky)
         dots = Image.new("RGB", SCREEN_SIZE)
         draw = ImageDraw.Draw(dots)
-        random = Random(98)  # toujours le même tirage : les images successives se suivent
+        random = Random(98)  # noqa: S311 - toujours le même tirage : les images successives se suivent
         for _ in range(_COUNT):
             x, y = random.uniform(0, WIDTH), random.uniform(0, HEIGHT)
             radius, phase = random.uniform(1.2, 4.2), random.uniform(0, 1)

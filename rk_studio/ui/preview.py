@@ -91,7 +91,7 @@ class DeckView(QWidget):
         return case, screen, unit
 
     def resizeEvent(self, event):
-        case, screen, unit = self._layout()
+        _, screen, unit = self._layout()
         side = round(84 * unit)
         self.knob.setGeometry(round(screen.right() + 25 * unit), round(screen.center().y() - side / 2 - 8 * unit), side, side)
 

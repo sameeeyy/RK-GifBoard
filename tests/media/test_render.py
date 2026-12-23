@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import pytest
 from PIL import Image
 
@@ -18,7 +20,7 @@ def test_fast_clip_is_sampled_evenly_and_keeps_its_length():
     assert len(result.images) == 27
     assert result.delay_ms == 185
     assert result.dropped == 73
-    steps = [b - a for a, b in zip(shown(result), shown(result)[1:])]
+    steps = [b - a for a, b in pairwise(shown(result))]
     assert shown(result)[0] == 0 and set(steps) <= {3, 4}
 
 
@@ -67,7 +69,7 @@ def test_impossible_edits_are_refused(edit):
         render(clip(1000), edit)
 
 
-def picture_of(image, edit=Edit()):
+def picture_of(image, edit=Edit()):  # noqa: B008 - Edit est immuable
     return render(Animation((Frame(image, 1000),), "x"), edit).images[0]
 
 
