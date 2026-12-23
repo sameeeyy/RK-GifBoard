@@ -4,8 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rk-studio"
-version = "0.1.0"
+version = "1.0.0"
 description = "Studio d'images et d'animations pour l'écran du RK S98"
+readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "av",

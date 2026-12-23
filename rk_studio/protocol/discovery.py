@@ -58,7 +58,7 @@ def rk_software_running() -> bool:
     return any((p.info["name"] or "").lower() == RK_SOFTWARE for p in psutil.process_iter(["name"]))
 
 
-# --- Énumération Windows, reprise du prototype rk_s98_daemon ---
+# --- Énumération Windows ---
 
 _DIGCF_PRESENT_INTERFACES = 0x12
 _SHARE_READ_WRITE = 0x03

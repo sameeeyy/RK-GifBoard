@@ -82,7 +82,9 @@ Commande `0B` (heure), 14 octets utiles : volume, CPU, mémoire, année (2 octet
 jour de semaine (0 = dimanche, format Windows), puis zéros. Le profil `0241` n'active que l'heure et le volume : CPU et
 mémoire restent à 0.
 
-## Écarts du prototype existant
+## Écarts de l'ancien prototype
+
+Le prototype a été supprimé une fois RK Studio terminé. Cette partie reste utile pour comprendre ses échecs.
 
 Le prototype `rk_s98_daemon` est réutilisé pour l'énumération HID et le rendu, mais son protocole doit être corrigé :
 
@@ -224,3 +226,17 @@ Reste à confirmer :
 ## Laissé au développeur
 
 Bibliothèque HID, format des projets, nombre et style des premiers thèmes, outil de création de l'exécutable.
+
+## Décisions prises pendant la réalisation
+
+- **Accusés** : la file est vidée avant chaque envoi, car un accusé déjà en attente ne peut pas répondre au paquet suivant.
+- **Fin sans réponse** : après l'état 0, l'état 2 n'est jamais envoyé, car l'animation est peut-être déjà validée.
+- **Échec d'écriture USB** : traité comme un débranchement. L'envoi s'arrête, sans reprise.
+- **Un seul programme** : un nom réservé dans Windows empêche deux RK Studio d'écrire en même temps.
+- **Rythme régulier** : une animation déjà lente garde ses images d'origine. En rajouter coûterait 13 s d'envoi chacune.
+- **Mémoire** : les images importées sont réduites et les vidéos lues toutes les 180 ms.
+- **Découpe** : elle se fait par image sur la pellicule, à la demande de l'utilisateur, et non en secondes.
+- **Thèmes** : 20 images de 250 ms, pour un envoi d'environ 4 min 20.
+- **Bibliothèque** : une animation est un seul fichier, écrit puis renommé, donc jamais à moitié enregistré.
+- **Mise à l'heure** : le volume envoyé est celui de Windows, ou 50 s'il est illisible.
+- **Mise en veille** : bloquée pendant un envoi seulement.

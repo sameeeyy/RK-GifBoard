@@ -38,10 +38,6 @@ Rien n'est envoyé au clavier sans un clic de votre part.
 - Le risque est faible, mais pas nul. RK Studio ne touche jamais au firmware.
 - On ne sait pas encore ce que l'écran affiche après un envoi annulé.
 
-## Ancien programme : ne pas utiliser
-
-`run.py` et le dossier `rk_s98_daemon` sont un premier essai. **Ne lancez pas `run.py`** : sans option, il renvoie une image toutes les 30 secondes et à chaque changement de volume, ce qui use la mémoire du clavier. Son protocole contient aussi des erreurs.
-
 ## Où sont mes données ?
 
 Dans `%LOCALAPPDATA%\RK Studio` : bibliothèque, réglages, compteur d'envois et journal des erreurs. La clé de recherche n'y est jamais écrite.
@@ -61,4 +57,16 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 - `python -m rk_studio send-test` simule l'envoi d'une image de test ; `--real` l'envoie vraiment, après confirmation.
 - Les tests n'utilisent jamais le vrai clavier.
 
-La conception et le protocole sont décrits dans `docs/superpowers/specs/2026-12-23-studio-ecran-design.md`.
+## Organisation du projet
+
+| Dossier | Contenu |
+|---|---|
+| `rk_studio/protocol` | paquets, liaison USB et envoi au clavier |
+| `rk_studio/media` | ouverture et conversion des images et vidéos |
+| `rk_studio/themes` | animations intégrées |
+| `rk_studio/providers` | recherche sur GIPHY et KLIPY |
+| `rk_studio/library` | animations gardées sur le disque |
+| `rk_studio/ui` | fenêtre et pages |
+| `tests` | tests, rangés comme le code |
+| `packaging` | icône et construction du programme Windows |
+| `docs` | [conception et protocole](docs/conception.md), [plan de réalisation](docs/plan-de-realisation.md) |

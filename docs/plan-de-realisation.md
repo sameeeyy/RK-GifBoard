@@ -1,5 +1,8 @@
 # RK Studio Implementation Plan
 
+> Document historique : ce plan est réalisé. Le prototype `rk_s98_daemon` qu'il cite a été supprimé ; il reste
+> visible dans le premier commit Git.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A Windows app that creates, previews and sends images and animations to the RK S98 screen, including GIFs found online.
@@ -8,7 +11,7 @@
 
 **Tech Stack:** Python 3.13, PySide6, Pillow, PyAV, hidapi, httpx, keyring, psutil, pytest, pytest-qt, PyInstaller.
 
-**Spec:** `docs/superpowers/specs/2026-12-23-studio-ecran-design.md` (read it first, in full)
+**Spec:** [conception.md](conception.md) (read it first, in full)
 
 ## Global Constraints
 

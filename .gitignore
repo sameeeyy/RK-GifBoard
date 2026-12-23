@@ -1,15 +1,17 @@
-﻿__pycache__/
+# Python
+__pycache__/
 *.py[cod]
-*.class
-*.so
-.env
+*.egg-info/
 .venv/
-env/
-venv/
-previews/
-.idea/
-.vscode/
-test-image.png
+.pytest_cache/
+
+# Programme construit
 build/
 dist/
+
+# Fichiers locaux
+.env
+.idea/
+.vscode/
 .superpowers/
+test-image.png
