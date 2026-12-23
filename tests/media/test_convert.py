@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from rk_studio.media.convert import to_rgb565
+from rk_studio.media.convert import from_rgb565, to_rgb565
 
 
 @pytest.mark.parametrize(
@@ -27,3 +27,12 @@ def test_pixels_go_left_to_right_then_down():
 def test_other_sizes_are_refused(size):
     with pytest.raises(ValueError):
         to_rgb565(Image.new("RGB", size))
+
+
+def test_preview_shows_what_the_screen_can_display():
+    image = Image.new("RGB", (320, 172), (255, 130, 3))
+    image.putpixel((5, 7), (0, 0, 255))
+    shown = from_rgb565(to_rgb565(image))
+    assert shown.size == (320, 172)
+    assert shown.getpixel((0, 0)) == (255, 130, 0)
+    assert shown.getpixel((5, 7)) == (0, 0, 255)
