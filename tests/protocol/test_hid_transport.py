@@ -3,8 +3,14 @@ import os
 import pytest
 
 from rk_gifboard.protocol.discovery import DeviceInfo
-from rk_gifboard.protocol.packets import AnimState, animation_packet
-from rk_gifboard.protocol.transport import DeviceGone, ForbiddenReport, HidTransport
+from rk_gifboard.protocol.packets import AnimState, animation_packet, lighting_packet
+from rk_gifboard.protocol.transport import (
+    DeviceGone,
+    ForbiddenReport,
+    HidTransport,
+    LatestTransport,
+    check_report,
+)
 
 DEVICE = DeviceInfo(b"s98-%d" % os.getpid(), 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 PACKET = animation_packet(AnimState.START, 1, 0)
@@ -113,3 +119,24 @@ def test_failed_opening_does_not_keep_the_keyboard(handle):
     with pytest.raises(DeviceGone):
         HidTransport(DEVICE, open_handle=lambda: handle)
     HidTransport(DEVICE, open_handle=Handle).close()
+
+
+@pytest.mark.parametrize("position, value", [(2, 1), (3, 1), (4, 2), (5, 1), (6, 0x7B), (519, 1)])
+def test_guard_refuses_an_altered_lighting_packet(position, value):
+    report = bytearray(lighting_packet({}))
+    report[position] = value
+    with pytest.raises(ForbiddenReport):
+        check_report(bytes(report))
+
+
+@pytest.mark.parametrize("command", [0x04, 0x06, 0x0A, 0x11, 0x84, 0x88])
+def test_guard_refuses_saving_commands(command):
+    with pytest.raises(ForbiddenReport):
+        check_report(bytes([9, command]).ljust(520, b"\0"))
+
+
+def test_latest_transport_keeps_only_the_last_report():
+    transport = LatestTransport()
+    for red in range(3):
+        transport.send(lighting_packet({0: (red, 0, 0)}))
+    assert transport.count == 3 and transport.last == lighting_packet({0: (2, 0, 0)})

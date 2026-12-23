@@ -7,6 +7,7 @@ from rk_gifboard.protocol.packets import (
     AnimState,
     animation_packet,
     frame_packets,
+    lighting_packet,
     parse_ack,
     time_packet,
 )
@@ -90,3 +91,17 @@ def test_frame_packets_reject_bad_size(size):
 def test_time_packet_rejects_bad_volume(volume):
     with pytest.raises(ValueError):
         time_packet(datetime(2026, 12, 23), volume=volume)
+
+
+def test_lighting_packet_matches_the_real_trial():
+    report = lighting_packet({0: (1, 2, 3), 112: (4, 5, 6)})
+    assert len(report) == 520
+    assert report[:11] == bytes.fromhex("0908000001007a01020103")
+    assert report[8 + 336 : 8 + 339] == bytes([5, 4, 6])
+    assert not any(report[386:])
+
+
+@pytest.mark.parametrize("colors", [{126: (0, 0, 0)}, {-1: (0, 0, 0)}, {0: (256, 0, 0)}])
+def test_lighting_packet_refuses_bad_values(colors):
+    with pytest.raises(ValueError):
+        lighting_packet(colors)

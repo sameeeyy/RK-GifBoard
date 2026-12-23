@@ -1,5 +1,6 @@
-"""Construction des paquets de l'écran du S98. Fonctions pures, sans accès au clavier."""
+"""Construction des paquets de l'écran et de l'éclairage du S98. Fonctions pures, sans accès au clavier."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
@@ -8,15 +9,21 @@ REPORT_ID = 0x09
 REPORT_SIZE = 520
 PAYLOAD_SIZE = 512
 
+CMD_LIGHT = 0x08
 CMD_TIME = 0x0B
 CMD_FRAME = 0x0C
 CMD_ANIMATION = 0x0D
-ALLOWED_COMMANDS = frozenset({CMD_TIME, CMD_FRAME, CMD_ANIMATION})
+ALLOWED_COMMANDS = frozenset({CMD_LIGHT, CMD_TIME, CMD_FRAME, CMD_ANIMATION})
 
 MAX_FRAMES = 60
 MAX_DELAY_MS = 0xFFFF
 FRAME_SIZE = 320 * 172 * 2
 PACKETS_PER_FRAME = FRAME_SIZE // PAYLOAD_SIZE
+
+LED_COUNT = 126
+LIGHT_SIZE = LED_COUNT * 3
+# En-tête invariable d'un paquet d'éclairage : le garde-fou n'en accepte pas d'autre.
+LIGHT_HEADER = bytes([REPORT_ID, CMD_LIGHT, 0, 0, 1, 0]) + LIGHT_SIZE.to_bytes(2, "little")
 
 _REPLY = 0x0A
 _REPLY_UPLOAD = 0x06
@@ -69,6 +76,16 @@ def time_packet(now: datetime, volume: int) -> bytes:
         + bytes(3)
     )
     return _report(CMD_TIME, 0, 1, payload)
+
+
+def lighting_packet(colors: Mapping[int, tuple[int, int, int]]) -> bytes:
+    """Couleurs (rouge, vert, bleu) par numéro de LED. Les LED absentes sont éteintes."""
+    payload = bytearray(LIGHT_SIZE)
+    for led, (red, green, blue) in colors.items():
+        if not 0 <= led < LED_COUNT:
+            raise ValueError(f"numéro de LED hors limites : {led}")
+        payload[led * 3 : led * 3 + 3] = bytes([green, red, blue])  # ordre attendu par le clavier
+    return _report(CMD_LIGHT, 0, 1, bytes(payload))
 
 
 def parse_ack(report: bytes) -> Ack | None:

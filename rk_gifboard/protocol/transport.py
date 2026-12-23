@@ -8,7 +8,15 @@ import hid
 
 from ..windows import SingleUse
 from .discovery import DeviceInfo
-from .packets import ALLOWED_COMMANDS, CMD_FRAME, REPORT_ID, REPORT_SIZE
+from .packets import (
+    ALLOWED_COMMANDS,
+    CMD_FRAME,
+    CMD_LIGHT,
+    LIGHT_HEADER,
+    LIGHT_SIZE,
+    REPORT_ID,
+    REPORT_SIZE,
+)
 
 
 class DeviceGone(Exception):
@@ -33,6 +41,11 @@ def check_report(report: bytes) -> None:
         raise ForbiddenReport(f"identifiant de rapport {report[0]:#04x}")
     if report[1] not in ALLOWED_COMMANDS:
         raise ForbiddenReport(f"commande {report[1]:#04x}")
+    if report[1] == CMD_LIGHT:
+        if not report.startswith(LIGHT_HEADER):
+            raise ForbiddenReport("en-tête d'éclairage inattendu")
+        if any(report[len(LIGHT_HEADER) + LIGHT_SIZE :]):
+            raise ForbiddenReport("octets après les couleurs")
 
 
 class HidTransport:
@@ -118,6 +131,29 @@ class FakeTransport:
 
     def drain(self) -> None:
         self.queue.clear()
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class LatestTransport:
+    """Clavier simulé pour l'éclairage : à 25 images/s, il ne garde que le dernier rapport."""
+
+    def __init__(self):
+        self.last: bytes | None = None
+        self.count = 0
+        self.closed = False
+
+    def send(self, report: bytes) -> None:
+        check_report(report)
+        self.last = report
+        self.count += 1
+
+    def read(self, timeout_ms: int) -> bytes | None:
+        return None
+
+    def drain(self) -> None:
+        pass
 
     def close(self) -> None:
         self.closed = True
