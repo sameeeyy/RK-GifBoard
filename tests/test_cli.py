@@ -100,6 +100,26 @@ def test_real_send_after_confirmation(bench):
     assert bench.transport.closed
 
 
+def test_real_send_reports_packets_and_average_times(bench, monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr("rk_studio.cli.time.perf_counter", lambda: now[0])
+
+    class Slow(FakeTransport):
+        def send(self, report):
+            now[0] += 0.010
+            super().send(report)
+
+        def read(self, timeout_ms):
+            now[0] += 0.050
+            return super().read(timeout_ms)
+
+    bench.transport = Slow()
+    bench.run("send-test", "--real")
+    assert "217 paquets" in bench.output
+    assert "écriture 10.0 ms" in bench.output
+    assert "réponse 50.0 ms" in bench.output
+
+
 def test_real_send_of_several_distinct_frames(bench):
     assert bench.run("send-test", "--real", "--frames", "2") == 0
     sent = bench.transport.sent

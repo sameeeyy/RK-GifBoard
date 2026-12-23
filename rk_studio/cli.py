@@ -121,8 +121,36 @@ def main(
         transport.close()
 
 
+class _Timed:
+    """Mesure le temps passé à écrire et à attendre les réponses."""
+
+    def __init__(self, transport: Transport):
+        self._transport = transport
+        self.sent = 0
+        self.writing = self.waiting = 0.0
+        self.drain, self.close = transport.drain, transport.close
+
+    def send(self, report: bytes) -> None:
+        started = time.perf_counter()
+        self._transport.send(report)
+        self.writing += time.perf_counter() - started
+        self.sent += 1
+
+    def read(self, timeout_ms: int) -> bytes | None:
+        started = time.perf_counter()
+        try:
+            return self._transport.read(timeout_ms)
+        finally:
+            self.waiting += time.perf_counter() - started
+
+    def summary(self) -> str:
+        writing, waiting = (1000 * t / self.sent for t in (self.writing, self.waiting))
+        return f"{self.sent} paquets ; en moyenne, écriture {writing:.1f} ms, réponse {waiting:.1f} ms."
+
+
 def _upload(transport: Transport, frames: list[bytes], sleep: Callable[[float], None]) -> int:
     interrupted = False
+    timed = _Timed(transport)
 
     def interrupt(signum, frame):
         nonlocal interrupted
@@ -134,7 +162,7 @@ def _upload(transport: Transport, frames: list[bytes], sleep: Callable[[float], 
     started = time.monotonic()
     previous = signal.signal(signal.SIGINT, interrupt)
     try:
-        result = UploadSession(transport, sleep=sleep).run(frames, TEST_DELAY_MS, progress, lambda: interrupted)
+        result = UploadSession(timed, sleep=sleep).run(frames, TEST_DELAY_MS, progress, lambda: interrupted)
     except UploadFailed as error:
         print(f"\n{_FAILURES[error.reason]}")
         return 3
@@ -144,4 +172,5 @@ def _upload(transport: Transport, frames: list[bytes], sleep: Callable[[float], 
         print("\nEnvoi annulé.")
         return 1
     print(f"\nTerminé en {time.monotonic() - started:.1f} s.")
+    print(timed.summary())
     return 0

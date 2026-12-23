@@ -186,6 +186,10 @@ Les étapes 3 à 5 ne démarrent que si l'étape 2 réussit.
 
 ## À confirmer sur le clavier
 
+Essai du 2026-12-23, lancé par l'utilisateur, firmware `7017` : **1 image envoyée, affichage correct** (confirmé par
+l'utilisateur). Durée 13,7 s, soit environ 60 ms par paquet. À ce rythme, 60 images prendraient environ 13 min : cause à
+mesurer (écriture ou attente de la réponse) lors de l'essai à 2 images. Reste à confirmer :
+
 - Durée réelle d'un envoi de 60 images.
 - Comportement après annulation : ancienne animation, écran vide ou autre.
 - Nécessité de choisir « image personnalisée » dans le menu du clavier.
