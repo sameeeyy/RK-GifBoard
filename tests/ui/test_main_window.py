@@ -65,6 +65,14 @@ class Bench:
         self.qtbot.waitUntil(lambda: self.window.clip is not None)
         self.window.refresh_device()
 
+    def settled_width(self):
+        """Largeur minimale, une fois l'aperçu prêt et la mise en page recalculée par Qt."""
+        self.qtbot.waitUntil(lambda: not self.window._stale)
+        # Qt ne remonte que d'un niveau à la fois : du bas de la fenêtre jusqu'à la fenêtre.
+        for widget in (self.window.send_button.parentWidget(), self.window.centralWidget(), self.window):
+            widget.layout().activate()
+        return self.window.minimumSizeHint().width()
+
     def click(self):
         self.qtbot.mouseClick(self.window.send_button, Qt.MouseButton.LeftButton)
 
@@ -376,9 +384,9 @@ def test_unwritable_history_does_not_block_the_window(bench, monkeypatch):
 
 def test_long_names_do_not_widen_the_window(bench):
     bench.load(animation("red"))
-    before = bench.window.minimumSizeHint().width()
+    before = bench.settled_width()
     bench.load(replace(animation("red"), name="tres long " * 60))
-    assert bench.window.minimumSizeHint().width() == before
+    assert bench.settled_width() == before
 
 
 def test_names_from_the_internet_are_never_read_as_markup(bench):
