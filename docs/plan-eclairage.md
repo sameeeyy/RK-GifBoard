@@ -49,10 +49,12 @@ def test_lighting_packet_matches_the_real_trial():
     assert report[8 + 336 : 8 + 339] == bytes([5, 4, 6])
     assert not any(report[386:])
 
+
 @pytest.mark.parametrize("colors", [{126: (0, 0, 0)}, {-1: (0, 0, 0)}, {0: (256, 0, 0)}])
 def test_lighting_packet_refuses_bad_values(colors):
     with pytest.raises(ValueError):
         lighting_packet(colors)
+
 
 @pytest.mark.parametrize("position, value", [(2, 1), (3, 1), (4, 2), (5, 1), (6, 0x7B), (519, 1)])
 def test_guard_refuses_an_altered_lighting_packet(position, value):
@@ -61,10 +63,12 @@ def test_guard_refuses_an_altered_lighting_packet(position, value):
     with pytest.raises(ForbiddenReport):
         check_report(bytes(report))
 
+
 @pytest.mark.parametrize("command", [0x04, 0x06, 0x0A, 0x11, 0x84, 0x88])
 def test_guard_refuses_saving_commands(command):
     with pytest.raises(ForbiddenReport):
         check_report(bytes([9, command]).ljust(520, b"\0"))
+
 
 def test_latest_transport_keeps_only_the_last_report():
     transport = LatestTransport()
@@ -93,12 +97,13 @@ def test_keys():
     assert min(leds) == 0 and max(leds) == 112
     assert all(0 <= key.cx <= 1 and 0 <= key.cy <= 1 for key in KEYS)
 
+
 def test_known_places():
     by_led = {key.led: key for key in KEYS}
-    assert by_led[0].cx == 0 and by_led[0].cy == 0      # Échap
-    assert by_led[112].cx > 0.98                         # Entrée du pavé numérique
+    assert by_led[0].cx == 0 and by_led[0].cy == 0  # Échap
+    assert by_led[112].cx > 0.98  # Entrée du pavé numérique
     assert by_led[35].width == max(key.width for key in KEYS)  # Espace
-    assert len(by_led[81].outline) == 6                  # Entrée en L
+    assert len(by_led[81].outline) == 6  # Entrée en L
 ```
 
 - [ ] **Step 2:** Run; expect import error.
@@ -192,16 +197,17 @@ def test_close_leaves_no_thread(): ...
 ```python
 def test_round_trip(tmp_path): ...
 @pytest.mark.parametrize("text", ["", "{", "[]", '{"current": {"effect": "disparu"}}'])
-def test_damaged_file_gives_defaults(tmp_path, text): ...   # effect aurora, no preset, restore False
+def test_damaged_file_gives_defaults(tmp_path, text): ...  # effect aurora, no preset, restore False
 def test_one_bad_preset_does_not_lose_the_others(tmp_path): ...
 
-def test_each_effect_keeps_its_own_colors(panel): ...       # change waves, go to fire and back
+
+def test_each_effect_keeps_its_own_colors(panel): ...  # change waves, go to fire and back
 def test_direction_is_disabled_when_unused(panel): ...
 def test_color_count_stays_between_1_and_4(panel): ...
-def test_preset_saved_applied_deleted(panel): ...           # same name replaces; empty name saves nothing
-def test_every_waiting_reason_has_a_text(): ...             # all Selection statuses except ready, rk_running, open
+def test_preset_saved_applied_deleted(panel): ...  # same name replaces; empty name saves nothing
+def test_every_waiting_reason_has_a_text(): ...  # all Selection statuses except ready, rk_running, open
 def test_preview_runs_only_when_visible(panel, qtbot): ...  # hidden: timer stopped
-def test_preview_without_keyboard(panel, qtbot): ...        # light off: colours still change
+def test_preview_without_keyboard(panel, qtbot): ...  # light off: colours still change
 ```
 
 - [ ] **Step 2:** Run; expect import error.
@@ -223,12 +229,12 @@ def test_preview_without_keyboard(panel, qtbot): ...        # light off: colours
 
 ```python
 @pytest.mark.parametrize("ending", ["done", "rejected", "cancelled", "unplugged"])
-def test_keyboard_is_freed_then_given_back(ending): ... # order: free, open, close, give_back; give_back once
-def test_upload_refused_when_lighting_does_not_release(): ... # reason lighting, factory never called
-def test_upload_during_a_light_write_succeeds(): ...    # one shared fake that raises if opened twice
+def test_keyboard_is_freed_then_given_back(ending): ...  # order: free, open, close, give_back; give_back once
+def test_upload_refused_when_lighting_does_not_release(): ...  # reason lighting, factory never called
+def test_upload_during_a_light_write_succeeds(): ...  # one shared fake that raises if opened twice
 def test_set_time_also_frees_the_keyboard(): ...
 def test_footer_is_hidden_on_the_lighting_page_except_while_sending(): ...
-def test_rk_software_state_reaches_the_engine(): ...    # refresh_device calls set_rk_running
+def test_rk_software_state_reaches_the_engine(): ...  # refresh_device calls set_rk_running
 def test_light_restarts_at_launch_only_if_ticked(): ...
 ```
 
@@ -248,15 +254,15 @@ def test_light_restarts_at_launch_only_if_ticked(): ...
 - [ ] **Step 1: Failing tests**
 
 ```python
-def test_close_hides_while_the_light_is_on(): ...       # explanation shown once, then remembered in the store
+def test_close_hides_while_the_light_is_on(): ...  # explanation shown once, then remembered in the store
 def test_close_quits_when_the_light_is_off(): ...
-def test_close_quits_without_a_notification_area(): ... # light on, available() False
-def test_tray_quit_stops_the_engine(): ...              # no engine thread left
+def test_close_quits_without_a_notification_area(): ...  # light on, available() False
+def test_tray_quit_stops_the_engine(): ...  # no engine thread left
 def test_quit_during_upload_asks_first(): ...
-def test_windows_shutdown_is_not_blocked(): ...         # commitDataRequest, light on: closeEvent accepted
+def test_windows_shutdown_is_not_blocked(): ...  # commitDataRequest, light on: closeEvent accepted
 def test_second_launch_shows_the_first_window(): ...
 def test_file_dropped_on_the_icon_opens_in_the_first_window(): ...
-def test_stale_server_name_is_recovered(): ...          # leftover name after a crash: claim() is True
+def test_stale_server_name_is_recovered(): ...  # leftover name after a crash: claim() is True
 ```
 
 - [ ] **Step 2:** Run; expect failures.
