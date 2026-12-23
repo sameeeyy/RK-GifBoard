@@ -1,0 +1,69 @@
+"""Réglages de l'éclairage, temps des animations et calcul d'une image."""
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from threading import Lock
+
+from ..media.animation import Color
+from ..themes.base import dark
+from .effects import EFFECTS
+from .effects.base import PATHS
+
+
+@dataclass(frozen=True)
+class LightSettings:
+    effect: str
+    colors: tuple[Color, ...]
+    speed: int = 50
+    direction: str = "right"
+    brightness: int = 80
+
+    def __post_init__(self) -> None:
+        if self.effect not in EFFECTS:
+            raise ValueError(f"effet inconnu : {self.effect}")
+        if not 1 <= len(self.colors) <= 4:
+            raise ValueError(f"nombre de couleurs hors limites : {len(self.colors)}")
+        if not 1 <= self.speed <= 100:
+            raise ValueError(f"vitesse hors limites : {self.speed}")
+        if self.direction not in PATHS:
+            raise ValueError(f"direction inconnue : {self.direction}")
+        if not 0 <= self.brightness <= 100:
+            raise ValueError(f"luminosité hors limites : {self.brightness}")
+
+
+def render(settings: LightSettings, phase: float) -> list[Color]:
+    """Une couleur par touche, dans l'ordre de KEYS."""
+    colors = EFFECTS[settings.effect].draw(phase, settings.colors, settings.direction)
+    return [dark(color, settings.brightness / 100) for color in colors]
+
+
+class Phase:
+    """Temps des animations, en secondes à vitesse normale. Changer la vitesse ne fait pas sauter l'image."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = Lock()  # lue par le moteur et par l'aperçu
+        self._value = 0.0
+        self._since = clock()
+        self._rate = _rate(LightSettings.speed)
+
+    def now(self) -> float:
+        with self._lock:
+            return self._advance()
+
+    def set_speed(self, speed: int) -> None:
+        with self._lock:
+            self._advance()
+            self._rate = _rate(speed)
+
+    def _advance(self) -> float:
+        now = self._clock()
+        self._value += (now - self._since) * self._rate
+        self._since = now
+        return self._value
+
+
+def _rate(speed: int) -> float:
+    """De 0,25 à 2 fois la vitesse normale."""
+    return 0.25 * 8 ** ((speed - 1) / 99)
