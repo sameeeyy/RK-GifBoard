@@ -3,6 +3,9 @@
 from collections.abc import Callable
 from typing import Protocol
 
+import hid
+
+from .discovery import DeviceInfo
 from .packets import ALLOWED_COMMANDS, CMD_FRAME, REPORT_ID, REPORT_SIZE
 
 
@@ -28,6 +31,38 @@ def check_report(report: bytes) -> None:
         raise ForbiddenReport(f"identifiant de rapport {report[0]:#04x}")
     if report[1] not in ALLOWED_COMMANDS:
         raise ForbiddenReport(f"commande {report[1]:#04x}")
+
+
+class HidTransport:
+    """Le vrai clavier, par hidapi, avec des lectures toujours limitées dans le temps."""
+
+    _INPUT_SIZE = 8
+
+    def __init__(self, device: DeviceInfo, open_handle: Callable[[], "hid.device"] | None = None):
+        self._handle = (open_handle or hid.device)()
+        try:
+            self._handle.open_path(device.path)
+            self._handle.set_nonblocking(1)
+        except OSError as error:
+            raise DeviceGone("ouverture impossible") from error
+
+    def send(self, report: bytes) -> None:
+        check_report(report)
+        if self._handle.send_feature_report(report) < 0:
+            raise DeviceGone("envoi impossible")
+
+    def read(self, timeout_ms: int) -> bytes | None:
+        try:
+            return bytes(self._handle.read(self._INPUT_SIZE, timeout_ms)) or None
+        except OSError as error:
+            raise DeviceGone("lecture impossible") from error
+
+    def drain(self) -> None:
+        while self.read(0) is not None:
+            pass
+
+    def close(self) -> None:
+        self._handle.close()
 
 
 # Une réponse simulée reçoit le numéro d'envoi et le rapport, et rend les rapports
