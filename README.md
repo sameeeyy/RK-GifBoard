@@ -10,6 +10,12 @@ This is an independent project, not affiliated with Royal Kludge. The applicatio
 
 ## Install
 
+On 64-bit Windows, download the ZIP file from the [latest release](https://github.com/sameeeyy/RK-GifBoard/releases/latest), extract it, and open `RK GifBoard.exe`. Python is not needed. Keep the whole `RK GifBoard` folder together.
+
+The program is not signed, so Windows may show a warning the first time you open it.
+
+### From source
+
 You need Windows, [Python 3.13](https://www.python.org/downloads/) or later, and Git.
 
 ```powershell
@@ -20,13 +26,13 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m rk_gifboard
 ```
 
-To build a Windows program that runs without Python:
+To build the Windows program yourself:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
-This creates `dist\RK GifBoard\RK GifBoard.exe`. The program needs the whole `RK GifBoard` folder: if you move it, move the entire folder.
+This creates `dist\RK GifBoard\RK GifBoard.exe`. The program needs the whole `RK GifBoard` folder: if you move it, move the entire folder. `packaging\make_release.py` then gathers the licenses and creates the ZIP file.
 
 ## Use
 
@@ -68,7 +74,7 @@ The program used to be called RK Studio. On first launch, RK GifBoard copies the
 
 ## Develop
 
-After the installation above:
+After installing from source:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -n 4
@@ -99,4 +105,6 @@ After the installation above:
 
 ## License
 
-[MIT](LICENSE)
+The source code is under the [MIT License](LICENSE).
+
+The packaged Windows program also contains third-party software, including x264 and x265, and is distributed as a whole under the GNU GPL version 3. Details are in its `licenses` folder.
