@@ -122,6 +122,33 @@ def test_wrong_index_is_a_rejection():
     assert states(t) == [START, CANCEL]
 
 
+def control_byte4(value, accepted=1):
+    """Le clavier met une valeur quelconque dans l'octet 4 des accusés de contrôle."""
+    odd = lambda i, r: [bytes([9, 0x0A, 6, accepted, value, 0, 0, 0])]
+    return lambda i, r: (odd if r[1] == 0x0D else accept)(i, r)
+
+
+@pytest.mark.parametrize("value", [1, 214, 255])
+def test_control_ack_index_is_not_checked(value):
+    t = FakeTransport(control_byte4(value))
+    assert run(t)[0] == "done"
+    assert states(t) == [START, END_OK]
+
+
+def test_cancel_ack_index_is_not_checked():
+    t = FakeTransport(control_byte4(77))
+    assert run(t, cancelled=lambda: len(t.sent) == 100)[0] == "cancelled"
+    assert states(t) == [START, CANCEL]
+
+
+def test_refused_control_ack_is_still_a_rejection():
+    t = FakeTransport(control_byte4(77, accepted=0))
+    with pytest.raises(UploadFailed) as e:
+        run(t)
+    assert e.value.reason == "rejected"
+    assert data_packets(t) == []
+
+
 def test_silence_times_out():
     t = FakeTransport(lambda i, r: (silent if r[1] == 0x0C else accept)(i, r))
     with pytest.raises(UploadFailed) as e:

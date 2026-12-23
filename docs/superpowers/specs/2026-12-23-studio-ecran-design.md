@@ -74,8 +74,9 @@ Déroulement :
 4. Attendre 50 ms, envoyer `0D` état 0 avec le délai réel, ou état 2 si annulé ou en erreur. Attendre l'accusé.
 5. Attendre 500 ms avant toute autre commande.
 
-Accusé : octet 1 = `0A`, octet 2 = `06`, octet 3 non nul = accepté, octet 4 = numéro du dernier paquet. Délai
-maximal 8 s. Un refus fait renvoyer le paquet, 3 fois au plus (le logiciel RK n'a pas de borne ici ; la nôtre en a une).
+Accusé : octet 1 = `0A`, octet 2 = `06`, octet 3 non nul = accepté, octet 4 = numéro du dernier paquet.
+L'octet 4 n'est comparé au numéro envoyé que pour les données d'image (`0C`). Pour la commande `0D`, seul l'octet 3
+compte, comme dans `SetGIFParam` (`0x4128A0`) du logiciel RK. Délai maximal 8 s. Un refus fait renvoyer le paquet, 3 fois au plus (le logiciel RK n'a pas de borne ici ; la nôtre en a une).
 
 Commande `0B` (heure), 14 octets utiles : volume, CPU, mémoire, année (2 octets), mois, jour, heure, minute, seconde,
 jour de semaine (0 = dimanche, format Windows), puis zéros. Le profil `0241` n'active que l'heure et le volume : CPU et

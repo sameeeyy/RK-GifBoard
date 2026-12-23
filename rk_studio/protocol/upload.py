@@ -4,7 +4,15 @@ import time
 from collections.abc import Callable
 from typing import Literal
 
-from .packets import MAX_DELAY_MS, MAX_FRAMES, AnimState, animation_packet, frame_packets, parse_ack
+from .packets import (
+    CMD_FRAME,
+    MAX_DELAY_MS,
+    MAX_FRAMES,
+    AnimState,
+    animation_packet,
+    frame_packets,
+    parse_ack,
+)
 from .transport import DeviceGone, Transport
 
 MIN_DELAY_MS = 180
@@ -63,7 +71,7 @@ class UploadSession:
             for done, packet in enumerate(packets, 1):
                 if cancelled():
                     raise _Cancelled
-                self._send_with_retries(packet, packet[4])
+                self._send_with_retries(packet)
                 on_progress(done, len(packets))
             if cancelled():
                 raise _Cancelled
@@ -78,7 +86,7 @@ class UploadSession:
 
         # Une fois la fin envoyée, on n'envoie plus d'annulation : l'animation est peut-être déjà validée.
         self._pause(50)
-        self._send_with_retries(end, 0)
+        self._send_with_retries(end)
         self._pause(500)
         return "done"
 
@@ -89,20 +97,20 @@ class UploadSession:
                 if cancelled():
                     raise _Cancelled
             try:
-                return self._send(start, 0)
+                return self._send(start)
             except UploadFailed:
                 if attempt == RETRIES:
                     raise
 
-    def _send_with_retries(self, packet: bytes, index: int) -> None:
+    def _send_with_retries(self, packet: bytes) -> None:
         for attempt in range(RETRIES + 1):
             try:
-                return self._send(packet, index)
+                return self._send(packet)
             except UploadFailed as error:
                 if error.reason != "rejected" or attempt == RETRIES:
                     raise
 
-    def _send(self, packet: bytes, index: int) -> None:
+    def _send(self, packet: bytes) -> None:
         # Un accusé déjà en attente ne peut pas répondre au paquet qui va partir.
         self._transport.drain()
         self._transport.send(packet)
@@ -114,7 +122,8 @@ class UploadSession:
             ack = parse_ack(report)
             if ack is None:
                 continue
-            if ack.accepted and ack.packet_index == index:
+            # Comme le logiciel RK, le numéro n'est comparé que pour les données d'image.
+            if ack.accepted and (packet[1] != CMD_FRAME or ack.packet_index == packet[4]):
                 return
             raise UploadFailed("rejected")
         raise UploadFailed("timeout")
@@ -122,7 +131,7 @@ class UploadSession:
     def _close_with_cancel(self, cancel: bytes) -> None:
         self._pause(50)
         try:
-            self._send_with_retries(cancel, 0)
+            self._send_with_retries(cancel)
         except UploadFailed:
             pass  # L'envoi est déjà abandonné : rien de plus à tenter.
         self._pause(500)
