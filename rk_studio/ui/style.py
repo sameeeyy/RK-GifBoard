@@ -56,8 +56,8 @@ QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-
 QSlider::handle:horizontal:focus {{ background: {AMBER}; }}
 QSlider::handle:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {LINE}; }}
 
-QLineEdit, QComboBox {{ background: {INK}; border: 1px solid {LINE}; border-radius: 6px; padding: 6px 10px; }}
-QLineEdit:focus, QComboBox:focus {{ border-color: {AMBER}; }}
+QLineEdit, QComboBox, QSpinBox {{ background: {INK}; border: 1px solid {LINE}; border-radius: 6px; padding: 6px 10px; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {AMBER}; }}
 QComboBox QAbstractItemView {{ background: {PANEL}; selection-background-color: {RAISED}; }}
 QProgressBar {{ background: {RAISED}; border: none; border-radius: 4px; max-height: 8px; }}
 QProgressBar::chunk {{ background: {AMBER}; border-radius: 4px; }}

@@ -2,16 +2,20 @@
 
 from collections.abc import Callable
 
+from itertools import accumulate
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QSlider,
+    QSpinBox,
     QTabWidget,
     QWidget,
 )
@@ -19,15 +23,10 @@ from PySide6.QtWidgets import (
 from ..media.animation import MAX_IMAGES, Animation, ColorAdjust, Edit, TextLayer, crop_for
 
 _POSITIONS = {"En bas": "bottom", "Au milieu": "middle", "En haut": "top"}
-_MIN_TRIM_MS = 100
 
 
 def _decimal(value: float, digits: int = 1) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
-
-
-def _seconds(ms: int) -> str:
-    return f"{_decimal(ms / 1000)} s"
 
 
 def _percent(value: int) -> str:
@@ -66,14 +65,38 @@ class _Page(QWidget):
         self.row(label, slider, text)
         return slider
 
+    def frame_number(self, label: str) -> tuple[QSpinBox, QPushButton]:
+        box = QSpinBox()
+        box.setRange(1, 1)
+        box.setAccessibleName(label)
+        box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.setFixedWidth(130)
+        line = QWidget()
+        layout = QHBoxLayout(line)
+        layout.setContentsMargins(0, 0, 0, 0)
+        for text, step, name in (("−", box.stepDown, "précédente"), ("+", box.stepUp, "suivante")):
+            around = QPushButton(text)
+            around.setAutoRepeat(True)
+            around.setFixedWidth(40)
+            around.setAccessibleName(f"{label} : {name}")
+            around.clicked.connect(step)
+            layout.addWidget(around)
+        layout.insertWidget(1, box)
+        layout.addStretch()
+        button = QPushButton("Prendre l'image affichée")
+        self.row(label, line, button)
+        return box, button
+
 
 class EditorPanel(QTabWidget):
     edited = Signal()
+    frame_wanted = Signal(bool)  # vrai pour le début, faux pour la fin
 
     def __init__(self):
         super().__init__()
         self._size = (320, 172)
-        self._duration = 0
+        self._ends = [0]  # fin de chaque image source, en ms
         self._loading = False
         self._text_color = (255, 255, 255)
 
@@ -84,8 +107,10 @@ class EditorPanel(QTabWidget):
         self.addTab(crop, "Cadrage")
 
         rhythm = _Page()
-        self.start = rhythm.slider("Début", 0, 0, 0, _seconds)
-        self.end = rhythm.slider("Fin", 0, 0, 0, _seconds)
+        self.start, self.start_here = rhythm.frame_number("Première image")
+        self.end, self.end_here = rhythm.frame_number("Dernière image")
+        self.start_here.clicked.connect(lambda: self.frame_wanted.emit(True))
+        self.end_here.clicked.connect(lambda: self.frame_wanted.emit(False))
         self.speed = rhythm.slider("Vitesse", 25, 400, 100, lambda v: f"× {_decimal(v / 100, 2)}")
         self.max_frames = rhythm.slider("Images au maximum", 1, MAX_IMAGES, MAX_IMAGES, str)
         self.addTab(rhythm, "Rythme")
@@ -109,8 +134,8 @@ class EditorPanel(QTabWidget):
         self.saturation = colors.slider("Saturation", 0, 200, 100, _percent)
         self.addTab(colors, "Couleurs")
 
-        self.start.valueChanged.connect(lambda v: self.end.setValue(max(self.end.value(), v + _MIN_TRIM_MS)))
-        self.end.valueChanged.connect(lambda v: self.start.setValue(min(self.start.value(), v - _MIN_TRIM_MS)))
+        self.start.valueChanged.connect(lambda v: self.set_trim(v - 1, max(self.end.value(), v) - 1))
+        self.end.valueChanged.connect(lambda v: self.set_trim(min(self.start.value(), v) - 1, v - 1))
         for slider in self.findChildren(QSlider):
             slider.valueChanged.connect(self._changed)
         self.text.textChanged.connect(self._changed)
@@ -120,15 +145,15 @@ class EditorPanel(QTabWidget):
         """Remet les réglages à zéro pour une nouvelle animation."""
         self._loading = True
         self._size = animation.frames[0].image.size
-        self._duration = animation.duration_ms
-        last_start = max(0, self._duration - _MIN_TRIM_MS)
-        self.start.setRange(0, last_start)
-        self.end.setRange(min(_MIN_TRIM_MS, self._duration), self._duration)
-        self.start.setValue(0)
-        self.end.setValue(self._duration)
+        self._ends = list(accumulate(f.duration_ms for f in animation.frames))
+        count = len(animation.frames)
+        for box, value in ((self.start, 1), (self.end, count)):
+            box.setRange(1, count)
+            box.setSuffix(f" sur {count}")
+            box.setValue(value)
         moving = len(animation.frames) > 1
-        for slider in (self.start, self.end, self.speed, self.max_frames):
-            slider.setEnabled(moving)
+        for widget in (self.start, self.start_here, self.end, self.end_here, self.speed, self.max_frames):
+            widget.setEnabled(moving)
         for slider, value in (
             (self.zoom, 100),
             (self.pan_x, 500),
@@ -147,10 +172,11 @@ class EditorPanel(QTabWidget):
 
     def edit(self) -> Edit:
         text = self.text.text().strip()
+        first, last = self.trim()
         return Edit(
             crop=self._crop(),
-            start_ms=self.start.value(),
-            end_ms=self.end.value(),
+            start_ms=self._ends[first - 1] if first else 0,
+            end_ms=self._ends[last],
             speed=self.speed.value() / 100,
             text=TextLayer(text, self._text_color, self.text_size.value(), _POSITIONS[self.position.currentText()])
             if text
@@ -160,6 +186,17 @@ class EditorPanel(QTabWidget):
             ),
             max_frames=self.max_frames.value(),
         )
+
+    def trim(self) -> tuple[int, int]:
+        """Première et dernière images gardées, comptées depuis 0."""
+        return self.start.value() - 1, self.end.value() - 1
+
+    def set_trim(self, first: int, last: int) -> None:
+        for box, value in ((self.start, first + 1), (self.end, last + 1)):
+            box.blockSignals(True)
+            box.setValue(value)
+            box.blockSignals(False)
+        self._changed()
 
     def pan(self, dx: float, dy: float) -> None:
         """Suit la souris : dx et dy sont des fractions de l'écran."""

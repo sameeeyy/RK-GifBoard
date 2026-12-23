@@ -106,3 +106,8 @@ def test_colour_settings():
     r, g, b = render(grey, Edit(color=ColorAdjust(saturation=0))).images[0].getpixel((0, 0))
     assert r == g == b
     assert render(grey, Edit(color=ColorAdjust(brightness=2))).images[0].getpixel((0, 0)) == (200, 100, 100)
+
+
+def test_result_tells_which_source_frame_each_image_comes_from():
+    assert render(clip(200, 600, 200), Edit()).sources == (0, 1, 1, 1, 2)
+    assert render(clip(*[1000] * 10), Edit(start_ms=2000, end_ms=5000)).sources == (2, 3, 4)

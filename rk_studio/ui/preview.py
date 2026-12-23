@@ -56,6 +56,7 @@ class DeckView(QWidget):
         self._images: tuple[Image.Image, ...] = ()
         self._pixmaps: list[QPixmap] = []
         self._index = 0
+        self._still: tuple[Image.Image, QPixmap] | None = None
         self._drag: QPointF | None = None
 
     def sizeHint(self) -> QSize:
@@ -71,10 +72,16 @@ class DeckView(QWidget):
 
     def show_index(self, index: int) -> None:
         self._index = index
+        self._still = None
+        self.update()
+
+    def show_still(self, image: Image.Image) -> None:
+        """Montre une image précise à la place de l'animation, jusqu'au prochain show_index."""
+        self._still = image, to_pixmap(image)
         self.update()
 
     def current_image(self) -> Image.Image:
-        return self._images[self._index]
+        return self._still[0] if self._still else self._images[self._index]
 
     def _layout(self) -> tuple[QRectF, QRectF, float]:
         """Coque, écran et unité de dessin (une unité = un pixel de l'écran du clavier)."""
@@ -112,7 +119,8 @@ class DeckView(QWidget):
         clip.addRoundedRect(screen, 3 * unit, 3 * unit)
         p.setClipPath(clip)
         if self._pixmaps:
-            p.drawPixmap(screen, self._pixmaps[self._index], QRectF(0, 0, 320, 172))
+            pixmap = self._still[1] if self._still else self._pixmaps[self._index]
+            p.drawPixmap(screen, pixmap, QRectF(0, 0, 320, 172))
         else:
             font = QFont(style.DISPLAY)
             font.setPixelSize(round(17 * unit))
@@ -151,62 +159,139 @@ class DeckView(QWidget):
 
 
 class FilmStrip(QWidget):
-    """Toutes les images qui partiront au clavier. Un clic montre l'une d'elles."""
+    """Toutes les images du fichier, avec deux poignées pour choisir la partie gardée."""
 
     picked = Signal(int)
+    trimmed = Signal(int, int)
+    released = Signal()
+
+    _HANDLE = 12
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(46)
+        self.setFixedHeight(56)
+        self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName("Images de l'animation")
-        self._pixmaps: list[QPixmap] = []
-        self._index = 0
+        self._thumbs: list[QPixmap] = []
+        self._count = 0
+        self._first = self._last = self._current = 0
+        self._dragged: str | None = None
 
-    def set_images(self, images: tuple[Image.Image, ...]) -> None:
-        ready = {id(image): to_pixmap(image.resize((80, 43))) for image in images}
-        self._pixmaps = [ready[id(image)] for image in images]
+    def set_source(self, count: int, thumbs: list[Image.Image]) -> None:
+        """`thumbs` : quelques vignettes réparties sur les `count` images."""
+        self._count, self._thumbs = count, [to_pixmap(image) for image in thumbs]
+        self._first, self._last, self._current = 0, count - 1, 0
+        self._dragged = None
         self.update()
 
-    def show_index(self, index: int) -> None:
-        self._index = index
+    def trim(self) -> tuple[int, int]:
+        return self._first, self._last
+
+    def set_trim(self, first: int, last: int) -> None:
+        self._first, self._last = first, last
         self.update()
 
-    def _cell(self, index: int) -> QRectF:
-        width = min(74.0, self.width() / len(self._pixmaps))
-        return QRectF(index * width, 5, width, 36)
+    def set_current(self, index: int) -> None:
+        self._current = index
+        self.update()
+
+    def edge(self, index: int) -> float:
+        """Abscisse du bord gauche de l'image `index`."""
+        return self._HANDLE + index * (self.width() - 2 * self._HANDLE) / self._count
+
+    def _handle_at(self, x: float) -> str | None:
+        if self._count < 2:
+            return None
+        # La zone de prise déborde de la poignée, pour la saisir facilement.
+        if self.edge(self._first) - self._HANDLE - 6 <= x <= self.edge(self._first) + 2:
+            return "first"
+        if self.edge(self._last + 1) - 2 <= x <= self.edge(self._last + 1) + self._HANDLE + 6:
+            return "last"
+        return None
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        if not self._pixmaps:
-            p.fillRect(QRectF(0, 5, self.width(), 36), QColor(style.PANEL))
+        top, height = 6.0, self.height() - 12.0
+        if not self._thumbs:
+            p.fillRect(QRectF(0, top, self.width(), height), QColor(style.PANEL))
             return
-        for i, pixmap in enumerate(self._pixmaps):
-            cell = self._cell(i).adjusted(0, 0, -2, 0)
-            # Cellule étroite : on montre le centre de l'image, sans la déformer.
-            width = min(80.0, 43 * cell.width() / cell.height())
-            p.drawPixmap(cell, pixmap, QRectF((80 - width) / 2, 0, width, 43))
-        current = self._cell(self._index).adjusted(-1, -2, -1, 2)
-        p.setPen(QPen(QColor(style.AMBER if self.hasFocus() else style.TEXT), 2))
-        p.drawRoundedRect(current, 3, 3)
+        left, right = self.edge(0), self.edge(self._count)
+        width = (right - left) / len(self._thumbs)
+        for i, thumb in enumerate(self._thumbs):
+            # Cellule étroite ou large : on montre le centre de l'image, sans la déformer.
+            shown_w = min(80.0, 43 * width / height)
+            shown_h = shown_w * height / width
+            source = QRectF((80 - shown_w) / 2, (43 - shown_h) / 2, shown_w, shown_h)
+            p.drawPixmap(QRectF(left + i * width, top, width, height), thumb, source)
 
-    def _pick(self, x: float) -> None:
-        if self._pixmaps:
-            self.picked.emit(min(len(self._pixmaps) - 1, max(0, int(x / self._cell(0).width()))))
+        start, stop = self.edge(self._first), self.edge(self._last + 1)
+        dim = QColor(style.INK)
+        dim.setAlpha(190)
+        p.fillRect(QRectF(left, top, start - left, height), dim)
+        p.fillRect(QRectF(stop, top, right - stop, height), dim)
+
+        if self._count > 1:
+            amber = QColor(style.AMBER)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(amber)
+            p.drawRect(QRectF(start, top - 3, stop - start, 3))
+            p.drawRect(QRectF(start, top + height, stop - start, 3))
+            for x in (start - self._HANDLE, stop):
+                p.drawRoundedRect(QRectF(x, top - 3, self._HANDLE, height + 6), 4, 4)
+            p.setPen(QPen(QColor("#2A1B00"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            for x in (start - self._HANDLE / 2, stop + self._HANDLE / 2):
+                p.drawLine(QPointF(x, self.height() / 2 - 7), QPointF(x, self.height() / 2 + 7))
+
+        middle = (self.edge(self._current) + self.edge(self._current + 1)) / 2
+        p.setPen(QPen(QColor(style.BEZEL), 5))
+        p.drawLine(QPointF(middle, top), QPointF(middle, top + height))
+        p.setPen(QPen(QColor(style.AMBER if self.hasFocus() else style.TEXT), 3))
+        p.drawLine(QPointF(middle, top), QPointF(middle, top + height))
+
+    def _move(self, x: float) -> None:
+        position = (x - self.edge(0)) / (self.edge(1) - self.edge(0))
+        if self._dragged == "play":
+            self.picked.emit(min(max(int(position), 0), self._count - 1))
+            return
+        first, last = self._first, self._last
+        if self._dragged == "first":
+            first = min(max(round(position), 0), last)
+        else:
+            last = max(min(round(position) - 1, self._count - 1), first)
+        if (first, last) != (self._first, self._last):
+            self.set_trim(first, last)
+            self.trimmed.emit(first, last)
 
     def mousePressEvent(self, event):
-        self._pick(event.position().x())
+        if self._thumbs and event.button() == Qt.MouseButton.LeftButton:
+            self._dragged = self._handle_at(event.position().x()) or "play"
+            if self._dragged == "play":
+                self._move(event.position().x())
 
     def mouseMoveEvent(self, event):
-        self._pick(event.position().x())
+        if self._dragged:
+            self._move(event.position().x())
+        elif self._thumbs:
+            on_handle = self._handle_at(event.position().x())
+            self.setCursor(Qt.CursorShape.SizeHorCursor if on_handle else Qt.CursorShape.ArrowCursor)
+
+    def mouseReleaseEvent(self, event):
+        dragged, self._dragged = self._dragged, None
+        if dragged in ("first", "last"):
+            self.released.emit()
 
     def keyPressEvent(self, event):
         step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
-        if step is None or not self._pixmaps:
+        if step is None or not self._thumbs:
             super().keyPressEvent(event)
         else:
-            self.picked.emit((self._index + step) % len(self._pixmaps))
+            self.picked.emit(min(max(self._current + step, 0), self._count - 1))
+
+    @property
+    def dragging(self) -> bool:
+        return self._dragged in ("first", "last")
 
 
 class Player:
@@ -232,11 +317,6 @@ class Player:
             self._timer.start()
         else:
             self._timer.stop()
-
-    def go(self, index: int) -> None:
-        self.set_playing(False)
-        self.index = index
-        self._show(index)
 
     def _next(self) -> None:
         self.index = (self.index + 1) % self._count

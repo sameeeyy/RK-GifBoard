@@ -66,6 +66,7 @@ class RenderedClip:
     images: tuple[Image.Image, ...]
     delay_ms: int
     dropped: int
+    sources: tuple[int, ...]  # numéro d'origine de chaque image
 
 
 def load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -89,7 +90,12 @@ def render(animation: Animation, edit: Edit) -> RenderedClip:
     indexes, delay, dropped = _choose_frames(animation, edit)
     # Une image source affichée plusieurs fois n'est préparée qu'une fois.
     ready = {i: _picture(animation.frames[i].image, edit) for i in set(indexes)}
-    return RenderedClip(tuple(ready[i] for i in indexes), delay, dropped)
+    return RenderedClip(tuple(ready[i] for i in indexes), delay, dropped, tuple(indexes))
+
+
+def still(animation: Animation, edit: Edit, index: int) -> Image.Image:
+    """Une seule image source avec les réglages, même hors de la partie gardée."""
+    return _picture(animation.frames[index].image, edit)
 
 
 def _choose_frames(animation: Animation, edit: Edit) -> tuple[list[int], int, int]:

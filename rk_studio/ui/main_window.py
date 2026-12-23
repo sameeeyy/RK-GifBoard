@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from .. import messages
 from ..history import UploadHistory
-from ..media.animation import Animation, Edit, render
+from ..media.animation import Animation, Edit, render, still
 from ..media.convert import from_rgb565, to_rgb565
 from ..media.importer import IMAGE_SUFFIXES, VIDEO_SUFFIXES, MediaError, load_media
 from ..protocol.discovery import Selection
@@ -46,6 +46,7 @@ class Clip:
     images: tuple[Image.Image, ...]
     delay_ms: int
     dropped: int
+    sources: tuple[int, ...]
     digest: str
 
 
@@ -58,7 +59,15 @@ def prepare(animation: Animation, edit: Edit) -> Clip:
             ready[id(image)] = from_rgb565(to_rgb565(image))
         digest.update(ready[id(image)].tobytes())
     images = tuple(ready[id(image)] for image in rendered.images)
-    return Clip(images, rendered.delay_ms, rendered.dropped, digest.hexdigest())
+    return Clip(images, rendered.delay_ms, rendered.dropped, rendered.sources, digest.hexdigest())
+
+
+def thumbnails(animation: Animation) -> list[Image.Image]:
+    """Quelques vignettes réparties sur toute la durée du fichier."""
+    count = len(animation.frames)
+    shown = min(count, 16)
+    edit = Edit()
+    return [still(animation, edit, i * count // shown).resize((80, 43)) for i in range(shown)]
 
 
 class MainWindow(QMainWindow):
@@ -75,6 +84,8 @@ class MainWindow(QMainWindow):
         self.animation: Animation | None = None
         self.clip: Clip | None = None
         self._stale = False
+        self._trim = (0, 0)
+        self._peek: int | None = None  # image source montrée à la place de l'animation
         self._selection = Selection("absent", None)
         self._rk_running = False
         self._sent_digest: str | None = None
@@ -89,6 +100,12 @@ class MainWindow(QMainWindow):
         self._renderer = LatestTask(self)
         self._renderer.done.connect(self._on_clip)
         self._renderer.error.connect(self._on_media_error)
+        self._peeker = LatestTask(self)
+        self._peeker.done.connect(self._on_peek)
+        self._peek_timer = QTimer(self, singleShot=True, interval=1000)
+        self._peek_timer.timeout.connect(self._end_peek)
+        self._thumbnailer = LatestTask(self)
+        self._thumbnailer.done.connect(self._on_thumbnails)
         self._importer = LatestTask(self)
         self._importer.done.connect(self.open_animation)
         self._importer.error.connect(self._on_media_error)
@@ -147,6 +164,9 @@ class MainWindow(QMainWindow):
         self.editor.zoom.valueChanged.connect(self.preview.knob.setValue)
         self.editor.zoom.valueChanged.connect(self.preview.update)
         self.strip.picked.connect(self._pick)
+        self.strip.trimmed.connect(self.editor.set_trim)
+        self.strip.released.connect(self._after_drag)
+        self.editor.frame_wanted.connect(self._use_shown_frame)
 
         self.workspace = QWidget()
         body = QVBoxLayout(self.workspace)
@@ -206,6 +226,13 @@ class MainWindow(QMainWindow):
         for widget in (self.editor, self.preview.knob):
             widget.setEnabled(True)
         self._say("")
+        self._peek = None
+        self._peek_timer.stop()
+        self.player.set_playing(True)
+        self._refresh_play()
+        self._trim = (0, len(animation.frames) - 1)
+        self.strip.set_source(len(animation.frames), [])
+        self._thumbnailer.submit(lambda: (animation, thumbnails(animation)))
         self.editor.load(animation)
 
     def _choose_file(self) -> None:
@@ -227,6 +254,13 @@ class MainWindow(QMainWindow):
     def _on_edited(self) -> None:
         self._stale = True
         self._debounce.start()
+        before, self._trim = self._trim, self.editor.trim()
+        if self._trim != before:
+            self.strip.set_trim(*self._trim)
+            # Montrer en grand l'image choisie comme début ou comme fin.
+            self._show_source(self._trim[0] if self._trim[0] != before[0] else self._trim[1])
+        elif self._peek is not None:
+            self._show_source(self._peek)
         self._refresh()
 
     def _render(self) -> None:
@@ -239,9 +273,8 @@ class MainWindow(QMainWindow):
         self._stale = False
         self.clip = clip
         self.preview.set_images(clip.images)
-        self.strip.set_images(clip.images)
         self.player.load(len(clip.images), clip.delay_ms)
-        self.play_button.setEnabled(len(clip.images) > 1)
+        self.play_button.setEnabled(len(self.animation.frames) > 1)
         self._refresh()
 
     def _on_media_error(self, error: Exception) -> None:
@@ -250,17 +283,67 @@ class MainWindow(QMainWindow):
     # --- Lecture ---
 
     def _show_index(self, index: int) -> None:
-        self.preview.show_index(index)
-        self.strip.show_index(index)
-        self.index_label.setText(f"{index + 1} / {len(self.clip.images)}")
+        if self._peek is None:
+            self.preview.show_index(index)
+            self._mark_source(self.clip.sources[index])
+
+    def _mark_source(self, source: int) -> None:
+        self.strip.set_current(source)
+        self.index_label.setText(f"{source + 1} / {len(self.animation.frames)}")
+
+    def _show_source(self, source: int) -> None:
+        """Montre une image précise du fichier : un instant pendant la lecture, sinon jusqu'à la reprise."""
+        self._peek = source
+        self._mark_source(source)
+        animation, edit = self.animation, self.editor.edit()
+        self._peeker.submit(lambda: (animation, source, from_rgb565(to_rgb565(still(animation, edit, source)))))
+        if self.player.playing:
+            self._peek_timer.start()
+
+    def _on_peek(self, result: tuple[Animation, int, Image.Image]) -> None:
+        animation, source, image = result
+        if animation is self.animation and source == self._peek and self.clip:
+            self.preview.show_still(image)
+
+    def _end_peek(self) -> None:
+        if self.strip.dragging:
+            self._peek_timer.start()
+            return
+        self._peek_timer.stop()
+        self._peek = None
+        if self.clip and not self._stale:
+            self.player.index = 0
+            self._show_index(0)
+
+    def _after_drag(self) -> None:
+        if self.player.playing:
+            self._end_peek()
+
+    def _on_thumbnails(self, result: tuple[Animation, list[Image.Image]]) -> None:
+        animation, images = result
+        if animation is self.animation:
+            self.strip.set_source(len(animation.frames), images)
+            self.strip.set_trim(*self._trim)
 
     def _toggle_play(self) -> None:
-        self.player.set_playing(not self.player.playing)
+        if self.player.playing:
+            current = self.clip.sources[self.player.index] if self._peek is None else self._peek
+            self._pick(current)
+        else:
+            self.player.set_playing(True)
+            self._end_peek()
         self._refresh_play()
 
-    def _pick(self, index: int) -> None:
-        self.player.go(index)
+    def _pick(self, source: int) -> None:
+        self.player.set_playing(False)
+        self._peek_timer.stop()
+        self._show_source(source)
         self._refresh_play()
+
+    def _use_shown_frame(self, as_start: bool) -> None:
+        shown = self.clip.sources[self.player.index] if self._peek is None else self._peek
+        first, last = self.editor.trim()
+        self.editor.set_trim(*((shown, max(shown, last)) if as_start else (min(first, shown), shown)))
 
     def _refresh_play(self) -> None:
         self.play_button.setText("Pause" if self.player.playing else "Lecture")

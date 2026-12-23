@@ -261,3 +261,45 @@ def test_play_button_is_only_for_moving_animations(bench):
     assert not bench.window.play_button.isEnabled()
     bench.load(animation("red", "blue"))
     bench.qtbot.waitUntil(lambda: bench.window.play_button.isEnabled())
+
+
+def shades(count, duration=1000):
+    return Animation(tuple(Frame(Image.new("RGB", (320, 172), (i * 8, 0, 0)), duration) for i in range(count)), "film")
+
+
+def test_dragging_a_handle_shows_that_frame_then_trims(bench):
+    bench.load(shades(10))
+    bench.window.strip.set_trim(4, 9)
+    bench.window.strip.trimmed.emit(4, 9)
+    bench.qtbot.waitUntil(lambda: bench.window.preview.current_image().getpixel((0, 0))[0] == 33)
+    bench.window.strip.released.emit()
+    bench.qtbot.waitUntil(lambda: bench.window.clip.sources == (4, 5, 6, 7, 8, 9))
+    assert bench.window.editor.trim() == (4, 9)
+
+
+def test_number_boxes_move_the_handles(bench):
+    bench.load(shades(10))
+    bench.window.editor.end.setValue(3)
+    assert bench.window.strip.trim() == (0, 2)
+    bench.qtbot.waitUntil(lambda: bench.window.clip.sources == (0, 1, 2))
+
+
+def test_shown_frame_can_become_the_start_or_the_end(bench):
+    bench.load(shades(10))
+    bench.window.strip.picked.emit(3)
+    assert not bench.window.player.playing
+    bench.window.editor.start_here.click()
+    bench.qtbot.waitUntil(lambda: len(bench.window.clip.images) == 7)
+    bench.window.strip.picked.emit(6)
+    bench.window.editor.end_here.click()
+    assert bench.window.editor.trim() == (3, 6)
+
+
+def test_a_frame_outside_the_trim_can_be_seen_and_chosen(bench):
+    bench.load(shades(10))
+    bench.window.editor.set_trim(4, 6)
+    bench.qtbot.waitUntil(lambda: len(bench.window.clip.images) == 3)
+    bench.window.strip.picked.emit(1)
+    bench.qtbot.waitUntil(lambda: bench.window.preview.current_image().getpixel((0, 0))[0] == 8)
+    bench.window.editor.start_here.click()
+    assert bench.window.editor.trim() == (1, 6)
