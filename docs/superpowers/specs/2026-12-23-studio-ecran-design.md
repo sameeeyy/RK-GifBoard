@@ -110,13 +110,28 @@ chaque envoi écrit dans une mémoire flash, à durée de vie limitée. Règles 
 - L'utilisateur crée sa propre clé gratuite et la colle dans Réglages. Clé de base GIPHY : 100 appels par heure.
   La clé est gardée dans le Gestionnaire d'identification de Windows, jamais dans un fichier, un journal ou Git.
 - Recherche lancée par Entrée ou le bouton, pas à chaque lettre. Tendances à l'ouverture de l'onglet. Résultats
-  par pages de 24, gardés en mémoire pendant la session pour économiser les appels.
+  par pages de 24. Pas de cache (voir les règles ci-dessous) ; relancer la recherche affichée ne fait aucun appel.
 - Filtre de contenu « tout public » par défaut, modifiable.
 - La mention exigée par le fournisseur (par exemple « Powered by GIPHY ») est visible près des résultats. Les conditions
   d'usage officielles, dont le droit de garder un GIF dans la bibliothèque, sont à lire avant de coder cette partie.
 - Choisir un GIF l'ouvre dans l'éditeur. Il n'est jamais envoyé directement au clavier.
 - Téléchargement en HTTPS, 25 Mo au plus, type vérifié d'après le contenu. Un fichier téléchargé est traité comme non fiable.
 - Seuls le texte cherché et la clé partent chez le fournisseur. Sans clé ou sans Internet, le reste de l'application marche.
+
+### Règles des fournisseurs, lues le 2026-12-23
+
+- **GIPHY** ([API](https://developers.giphy.com/docs/api/), [points d'accès](https://developers.giphy.com/docs/api/endpoint/),
+  [schéma](https://developers.giphy.com/docs/api/schema/)) : ne garder en cache ni les réponses ni les adresses, ne pas
+  stocker de copie des GIF, ne pas modifier les adresses reçues, ne pas filtrer ni réordonner, afficher « Powered By
+  GIPHY » (logo officiel demandé pour une clé de production). Clé de base : 100 appels par heure.
+  Conditions juridiques complètes : page inaccessible (403), **non lues**.
+- **KLIPY** ([recherche](https://docs.klipy.com/gifs-api/gifs-search-api),
+  [intégration](https://docs.klipy.com/integration-requirements), [conditions](https://klipy.com/support/api-terms)) :
+  mêmes interdictions de stockage ; texte « Search KLIPY » imposé dans le champ ; clé de test : 100 appels par heure.
+  Les paramètres publicitaires, facultatifs, ne sont pas envoyés. Une mauvaise clé donne 404 (constaté).
+- Conséquence : le GIF choisi passe par un dossier temporaire effacé aussitôt. **La bibliothèque ne gardera qu'une
+  référence pour les GIF en ligne**, pas l'image.
+- Non précisé dans les pages lues : recadrer un GIF ou l'enregistrer dans un clavier pour un usage personnel.
 
 ## Sécurité
 

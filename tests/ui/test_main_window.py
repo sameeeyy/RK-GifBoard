@@ -13,6 +13,7 @@ from rk_studio.history import UploadHistory
 from rk_studio.media.animation import Animation, Frame
 from rk_studio.protocol.discovery import DeviceInfo, Selection
 from rk_studio.protocol.transport import FakeTransport, accept, reject
+from rk_studio.settings import KeyStore, Settings
 from rk_studio.ui.main_window import MainWindow
 from rk_studio.ui.upload_controller import UploadController
 
@@ -23,6 +24,11 @@ def animation(*colors, duration=1000):
     return Animation(tuple(Frame(Image.new("RGB", (320, 172), c), duration) for c in colors), "test")
 
 
+class NoKeys:
+    def get_password(self, service, name):
+        return None
+
+
 class Bench:
     def __init__(self, qtbot, tmp_path):
         self.qtbot, self.selection, self.rk = qtbot, Selection("ready", S98), False
@@ -31,7 +37,8 @@ class Bench:
         controller = UploadController(
             lambda: self.selection, self.open, rk_software_running=lambda: self.rk, sleep=lambda s: None
         )
-        self.window = MainWindow(controller, self.history, confirm=self.confirm)
+        settings = Settings(tmp_path / "settings.json", KeyStore(NoKeys()))
+        self.window = MainWindow(controller, self.history, settings, confirm=self.confirm)
         qtbot.addWidget(self.window)
         self.window.show()
 
@@ -303,3 +310,11 @@ def test_a_frame_outside_the_trim_can_be_seen_and_chosen(bench):
     bench.qtbot.waitUntil(lambda: bench.window.preview.current_image().getpixel((0, 0))[0] == 8)
     bench.window.editor.start_here.click()
     assert bench.window.editor.trim() == (1, 6)
+
+
+def test_gif_chosen_online_opens_in_the_editor_and_is_not_sent(bench):
+    bench.window.show_page("online")
+    bench.window.gif_panel.chosen.emit(animation("green"))
+    bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
+    assert bench.window.pages.currentWidget() is bench.window.workspace
+    assert bench.opened == []

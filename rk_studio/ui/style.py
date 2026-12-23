@@ -1,5 +1,7 @@
 """Couleurs et polices. L'interface reste discrète ; le clavier clair dessiné au centre porte l'identité."""
 
+from PySide6.QtGui import QColor, QPen
+
 INK = "#221F2E"  # fond
 PANEL = "#2B2739"
 RAISED = "#3B3550"
@@ -17,6 +19,15 @@ BEZEL = "#15131C"
 
 DISPLAY = "Bahnschrift"
 BODY = "Segoe UI"
+
+
+def color(value: str) -> QColor:
+    return QColor(value)
+
+
+def pen(value: str, width: float) -> QPen:
+    return QPen(QColor(value), width)
+
 
 SHEET = f"""
 * {{ font-family: "{BODY}"; font-size: 14px; color: {TEXT}; }}
@@ -61,5 +72,9 @@ QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {AMBER}; }}
 QComboBox QAbstractItemView {{ background: {PANEL}; selection-background-color: {RAISED}; }}
 QProgressBar {{ background: {RAISED}; border: none; border-radius: 4px; max-height: 8px; }}
 QProgressBar::chunk {{ background: {AMBER}; border-radius: 4px; }}
+QScrollArea, #plain {{ background: transparent; border: none; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; }}
+QScrollBar::handle:vertical {{ background: {LINE}; border-radius: 5px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; height: 0; }}
 QToolTip {{ background: {PANEL}; color: {TEXT}; border: 1px solid {LINE}; padding: 4px; }}
 """

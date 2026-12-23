@@ -9,6 +9,7 @@ from pathlib import Path
 from PIL import Image
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -27,8 +29,11 @@ from ..media.convert import from_rgb565, to_rgb565
 from ..media.importer import IMAGE_SUFFIXES, VIDEO_SUFFIXES, MediaError, load_media
 from ..protocol.discovery import Selection
 from ..protocol.upload import estimate_seconds
+from ..settings import Settings
 from .editor import EditorPanel
+from .gif_search import GifSearchPanel
 from .preview import DeckView, FilmStrip, Player
+from .settings_dialog import SettingsDialog
 from .tasks import LatestTask
 from .upload_controller import UploadController
 
@@ -75,11 +80,13 @@ class MainWindow(QMainWindow):
         self,
         controller: UploadController,
         history: UploadHistory,
+        settings: Settings,
         confirm: Callable[[str, str], bool] | None = None,
     ):
         super().__init__()
         self.controller = controller
         self.history = history
+        self.settings = settings
         self._confirm = confirm or self._ask
         self.animation: Animation | None = None
         self.clip: Clip | None = None
@@ -94,7 +101,7 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("RK Studio")
         self.setAcceptDrops(True)
-        self.setMinimumSize(960, 740)
+        self.setMinimumSize(1000, 740)
         self._build()
 
         self._renderer = LatestTask(self)
@@ -177,6 +184,30 @@ class MainWindow(QMainWindow):
         body.addLayout(film)
         body.addWidget(self.editor)
 
+        self.gif_panel = GifSearchPanel(self.settings.make_provider)
+        self.gif_panel.chosen.connect(self.open_animation)
+        self.gif_panel.settings_wanted.connect(self._open_settings)
+        self.pages = QStackedWidget()
+        navigation = QVBoxLayout()
+        navigation.setContentsMargins(16, 4, 0, 16)
+        navigation.setSpacing(4)
+        self._page_names = {}
+        group = QButtonGroup(self)
+        for name, text, page in (("editor", "Éditeur", self.workspace), ("online", "GIF en ligne", self.gif_panel)):
+            button = QPushButton(text, objectName="nav", checkable=True)
+            button.setFixedWidth(130)
+            button.clicked.connect(lambda _=False, n=name: self.show_page(n))
+            group.addButton(button)
+            navigation.addWidget(button)
+            self.pages.addWidget(page)
+            self._page_names[name] = (button, page)
+        navigation.addStretch()
+        middle = QHBoxLayout()
+        middle.setSpacing(0)
+        middle.addLayout(navigation)
+        middle.addWidget(self.pages, 1)
+        self.show_page("editor")
+
         self.summary_label = QLabel(objectName="summary")
         self.reason_label = QLabel(objectName="muted")
         self.message_label = QLabel(objectName="message")
@@ -208,11 +239,26 @@ class MainWindow(QMainWindow):
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(0)
         page.addLayout(header)
-        page.addWidget(self.workspace, 1)
+        page.addLayout(middle, 1)
         page.addWidget(footer)
         self.setCentralWidget(central)
         for widget in (self.editor, self.play_button, self.preview.knob):
             widget.setEnabled(False)
+
+    # --- Pages ---
+
+    def show_page(self, name: str) -> None:
+        button, page = self._page_names[name]
+        button.setChecked(True)
+        self.pages.setCurrentWidget(page)
+        if page is self.gif_panel:
+            self.gif_panel.activate()
+
+    def _open_settings(self) -> None:
+        dialog = SettingsDialog(self.settings, self)
+        dialog.exec()
+        if dialog.changed:
+            self.gif_panel.provider_changed()
 
     # --- Fichiers et réglages ---
 
@@ -221,6 +267,7 @@ class MainWindow(QMainWindow):
         self._importer.submit(lambda: load_media(path))
 
     def open_animation(self, animation: Animation) -> None:
+        self.show_page("editor")
         self.animation = animation
         self.file_label.setText(animation.name)
         for widget in (self.editor, self.preview.knob):
@@ -484,6 +531,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if not self.controller.busy:
+            self.gif_panel.stop()
             event.accept()
             return
         event.ignore()

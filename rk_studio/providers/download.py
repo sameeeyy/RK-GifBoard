@@ -1,6 +1,7 @@
 """Téléchargement d'un GIF. Le contenu reçu est considéré comme non fiable."""
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -44,9 +45,13 @@ def fetch(url: str, max_bytes: int, client: httpx.Client | None = None) -> bytes
 
 
 def download_gif(
-    url: str, dest: Path, max_bytes: int = 25 * 1024 * 1024, client: httpx.Client | None = None
+    url: str,
+    dest: Path,
+    max_bytes: int = 25 * 1024 * 1024,
+    client: httpx.Client | None = None,
+    fetch: Callable[..., bytes] = fetch,
 ) -> Path:
-    data = fetch(url, max_bytes, client)
+    data = fetch(url, max_bytes, client) if client else fetch(url, max_bytes)
     if not data.startswith(_SIGNATURES):
         raise ProviderError("invalid_response")
     # Rien n'est écrit avant que tout soit reçu et vérifié : pas de fichier partiel.

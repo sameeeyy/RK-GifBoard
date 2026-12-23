@@ -1,0 +1,62 @@
+"""Réglages. Les clés vont dans le Gestionnaire d'identification de Windows, jamais dans le fichier."""
+
+import json
+import os
+from pathlib import Path
+from typing import Protocol
+
+import keyring
+
+from .providers import PROVIDERS, ContentFilter, GifProvider
+
+_SERVICE = "RK Studio"
+
+
+class Backend(Protocol):
+    def get_password(self, service: str, name: str) -> str | None: ...
+    def set_password(self, service: str, name: str, value: str) -> None: ...
+    def delete_password(self, service: str, name: str) -> None: ...
+
+
+class KeyStore:
+    def __init__(self, backend: Backend = keyring):
+        self._backend = backend
+
+    def get(self, provider: str) -> str | None:
+        return self._backend.get_password(_SERVICE, provider)
+
+    def set(self, provider: str, key: str) -> None:
+        self._backend.set_password(_SERVICE, provider, key)
+
+    def forget(self, provider: str) -> None:
+        if self.get(provider) is not None:
+            self._backend.delete_password(_SERVICE, provider)
+
+
+class Settings:
+    def __init__(self, path: Path, keys: KeyStore):
+        self._path = path
+        self.keys = keys
+        self.provider = "giphy"
+        self.content = ContentFilter.FAMILY
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            provider, content = data["provider"], ContentFilter(data["content"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if provider in PROVIDERS:
+            self.provider, self.content = provider, content
+
+    def save(self, provider: str, content: ContentFilter, key: str = "") -> None:
+        """Une clé vide laisse la clé déjà enregistrée."""
+        self.provider, self.content = provider, content
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"provider": provider, "content": content}), encoding="utf-8")
+        os.replace(temporary, self._path)
+        if key.strip():
+            self.keys.set(provider, key.strip())
+
+    def make_provider(self) -> GifProvider | None:
+        key = self.keys.get(self.provider)
+        return PROVIDERS[self.provider](key, self.content) if key else None

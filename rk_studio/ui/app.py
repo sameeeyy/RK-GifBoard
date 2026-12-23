@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from ..history import UploadHistory
 from ..protocol.discovery import DeviceInfo, Selection, list_devices, select_device
 from ..protocol.transport import FakeTransport, HidTransport, accept
+from ..settings import KeyStore, Settings
 from . import style
 from .main_window import MainWindow
 from .upload_controller import UploadController
@@ -25,14 +26,15 @@ def _slow_accept(n: int, report: bytes) -> list[bytes]:
 
 
 def create_window(simulation: bool) -> MainWindow:
+    settings = Settings(data_folder() / "settings.json", KeyStore())
     if simulation:
         fake = Selection("ready", DeviceInfo(b"simulation", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8))
         controller = UploadController(lambda: fake, lambda device: FakeTransport(_slow_accept), lambda: False)
-        window = MainWindow(controller, UploadHistory(data_folder() / "simulation.json"))
+        window = MainWindow(controller, UploadHistory(data_folder() / "simulation.json"), settings)
         window.setWindowTitle("RK Studio (simulation, rien n'est envoyé)")
         return window
     controller = UploadController(lambda: select_device(list_devices()), HidTransport)
-    return MainWindow(controller, UploadHistory(data_folder() / "history.json"))
+    return MainWindow(controller, UploadHistory(data_folder() / "history.json"), settings)
 
 
 def main(simulation: bool = False) -> int:
@@ -41,6 +43,6 @@ def main(simulation: bool = False) -> int:
     app.setStyle("Fusion")
     app.setStyleSheet(style.SHEET)
     window = create_window(simulation)
-    window.resize(1040, 800)
+    window.resize(1140, 820)
     window.show()
     return app.exec()
