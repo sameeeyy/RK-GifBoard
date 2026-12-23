@@ -1,13 +1,17 @@
 """Réglages. Les clés vont dans le Gestionnaire d'identification de Windows, jamais dans le fichier."""
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Protocol
 
 import keyring
+from keyring.errors import KeyringError
 
 from .providers import PROVIDERS, ContentFilter, GifProvider
+
+log = logging.getLogger(__name__)
 
 _SERVICE = "RK Studio"
 
@@ -23,7 +27,11 @@ class KeyStore:
         self._backend = backend
 
     def get(self, provider: str) -> str | None:
-        return self._backend.get_password(_SERVICE, provider)
+        try:
+            return self._backend.get_password(_SERVICE, provider)
+        except KeyringError:
+            log.warning("Gestionnaire d'identification indisponible")
+            return None
 
     def set(self, provider: str, key: str) -> None:
         self._backend.set_password(_SERVICE, provider, key)

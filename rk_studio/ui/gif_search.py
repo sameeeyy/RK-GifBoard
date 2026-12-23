@@ -19,7 +19,7 @@ from ..media.importer import MediaError
 from ..online import open_online
 from ..providers import GifPage, GifProvider, GifResult, ProviderError
 from ..providers.download import fetch as fetch_https
-from .cards import CardGrid, PictureButton
+from .cards import CardGrid, PictureButton, plain_tooltip
 from .tasks import LatestTask
 
 _PREVIEW_BYTES = 4 * 1024 * 1024
@@ -35,7 +35,7 @@ class Tile(PictureButton):
         self.result = result
         self.loaded = False
         self._movie: QMovie | None = None
-        self.setToolTip(result.title)
+        self.setToolTip(plain_tooltip(result.title))
 
     def show_preview(self, data: bytes) -> None:
         self.loaded = True
@@ -123,7 +123,7 @@ class GifSearchPanel(QWidget):
         top.addWidget(self.search_button)
         top.addWidget(settings)
 
-        self.heading = QLabel(objectName="summary")
+        self.heading = QLabel(objectName="summary", textFormat=Qt.TextFormat.PlainText)
         self.attribution = QLabel(objectName="muted")
         line = QHBoxLayout()
         line.addWidget(self.heading)
@@ -154,7 +154,7 @@ class GifSearchPanel(QWidget):
         self.scroll.column.addWidget(self.more, 0, Qt.AlignmentFlag.AlignHCenter)
         self.scroll.column.addStretch()
 
-        self.status = QLabel()
+        self.status = QLabel(textFormat=Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         page = QVBoxLayout(self)
         page.setContentsMargins(24, 4, 24, 16)

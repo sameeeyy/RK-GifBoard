@@ -1,5 +1,7 @@
 """Cartes illustrées et grille, communes aux pages Thèmes, GIF en ligne et Bibliothèque."""
 
+from html import escape
+
 from PIL import Image
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QFont, QPainter, QPainterPath, QPixmap
@@ -7,6 +9,11 @@ from PySide6.QtWidgets import QAbstractButton, QGridLayout, QScrollArea, QVBoxLa
 
 from . import style
 from .preview import to_pixmap
+
+
+def plain_tooltip(text: str) -> str:
+    """Info-bulle pour un texte venu d'ailleurs : ses éventuelles balises sont montrées, pas interprétées."""
+    return f"<span>{escape(text)}</span>"
 
 
 class PictureButton(QAbstractButton):

@@ -1,5 +1,6 @@
 # Construit dist\RK Studio\RK Studio.exe. A lancer depuis le dossier du projet.
-$ErrorActionPreference = 'Stop'
+# PyInstaller ecrit ses messages sur la sortie d'erreur : ce ne sont pas des echecs.
+$ErrorActionPreference = 'Continue'
 $python = '.\.venv\Scripts\python.exe'
 & $python packaging\make_icon.py
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

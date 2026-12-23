@@ -1,83 +1,64 @@
-﻿# RK-Keyboard-OS 🚀
-### Custom Host-Side Daemon & Screen Manager for Royal Kludge RK-S98
+# RK Studio
 
-A lightweight, zero-hardware-risk software driver and interactive screen manager for the **Royal Kludge RK-S98** keyboard (and compatible Sino Wealth / BY3632 models).
+Créez et envoyez des images et des animations sur l'écran du clavier **Royal Kludge RK S98** (version française, branché en USB).
 
-Completely replaces the proprietary vendor software (DeviceDriver.exe) with a clean, scriptable Python daemon that gives you full control over the **320×172 color TFT display** and **rotary knob**.
+RK Studio remplace la partie « écran » du logiciel RK. Les touches, les macros et l'éclairage restent dans le logiciel RK.
 
----
+## Démarrer
 
-## 🌟 Key Features
+Ouvrez `dist\RK Studio\RK Studio.exe`. Le programme a besoin de tout le dossier `RK Studio` : si vous le déplacez, déplacez le dossier entier.
 
-1. **Interactive Multi-Screen Carousel**:
-   - Turn the physical rotary wheel on your keyboard to smoothly cycle between full-screen dashboards on the 320×172 display.
-   - Press/click the knob to trigger context-sensitive actions (e.g. Play/Pause media on Screen 2).
-2. **Screen 1 — System Monitor**:
-   - Real-time CPU arc gauge, core threads, clock frequency, and historical sparkline graph.
-   - RAM usage percentage and GB progress bar.
-   - Disk space and battery percentage indicators.
-3. **Screen 2 — Now Playing (Spotify / YouTube)**:
-   - Direct integration with Windows Media API (GlobalSystemMediaTransportControls).
-   - Displays live track title, artist name, and a 10-band animated graphic equalizer bouncing to the rhythm.
-4. **Screen 3 — Desk Clock & Telemetry**:
-   - High-precision digital typography clock (HH:MM:SS), calendar date, system uptime counter, and 2.4G wireless link quality.
+1. Branchez le clavier avec son câble USB et fermez le logiciel RK.
+2. Ouvrez une image, un GIF ou une vidéo, ou choisissez un thème.
+3. Réglez le cadrage, le début et la fin, le texte et les couleurs.
+4. Cliquez sur « Envoyer au clavier » et laissez le câble branché jusqu'à la fin.
 
----
+Rien n'est envoyé au clavier sans un clic de votre part.
 
-## 📦 Installation
+## Les pages
 
-Ensure you have Python 3.10+ installed on Windows, then install dependencies:
+- **Éditeur** : l'aperçu montre les couleurs et la vitesse prévues sur le clavier. Glissez les poignées orange de la pellicule pour choisir le début et la fin.
+- **Thèmes** : quatre animations dont vous choisissez les couleurs et le texte.
+- **GIF en ligne** : recherche sur GIPHY ou KLIPY. Il faut une clé gratuite, à créer sur leur site puis à coller dans les réglages. Elle est gardée dans le Gestionnaire d'identification de Windows.
+- **Bibliothèque** : vos animations gardées, prêtes à être rouvertes. Un GIF en ligne y est gardé sous forme de lien, car les services interdisent d'en garder une copie.
 
-``ash
-pip install -r requirements.txt
-`
+## Les limites du clavier
 
----
+| Limite | Valeur |
+|---|---|
+| Taille de l'écran | 320 × 172 pixels |
+| Nombre d'images | 60 au maximum |
+| Vitesse | 5 images par seconde environ |
+| Durée d'envoi | environ 13 secondes par image, donc 13 minutes pour 60 |
+| Liaison | câble USB seulement |
 
-## ⚡ Quick Start
+- Pendant un envoi, la molette du clavier ne répond pas.
+- L'animation déjà présente sur le clavier est remplacée. Elle ne peut pas être relue.
+- Chaque envoi use probablement un peu la mémoire du clavier. Évitez les envois inutiles.
+- Le risque est faible, mais pas nul. RK Studio ne touche jamais au firmware.
+- On ne sait pas encore ce que l'écran affiche après un envoi annulé.
 
-``ash
-# 1. Start the live Daemon OS (interactive with your keyboard wheel)
-python run.py run
+## Ancien programme : ne pas utiliser
 
-# 2. Check keyboard connection and endpoints
-python run.py status
+`run.py` et le dossier `rk_s98_daemon` sont un premier essai. **Ne lancez pas `run.py`** : sans option, il renvoie une image toutes les 30 secondes et à chaque changement de volume, ce qui use la mémoire du clavier. Son protocole contient aussi des erreurs.
 
-# 3. Synchronize physical keyboard clock & battery
-python run.py sync-clock
+## Où sont mes données ?
 
-# 4. Generate snapshot previews of all 3 screens
-python run.py preview
-`
+Dans `%LOCALAPPDATA%\RK Studio` : bibliothèque, réglages, compteur d'envois et journal des erreurs. La clé de recherche n'y est jamais écrite.
 
----
+## Pour développer
 
-## 📂 Project Structure
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest -n 4
+.\.venv\Scripts\python.exe -m rk_studio --simulation
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
 
-\\\
-RK-Keyboard-OS/
-├── run.py                          # Convenient root runner script
-├── requirements.txt                # Python dependencies
-├── README.md                       # Documentation
-└── rk_s98_daemon/
-    ├── main.py                     # CLI & daemon event loop
-    ├── protocol/
-    │   ├── hid_transport.py        # Native Win32 SetupAPI / HID endpoint manager
-    │   ├── framing.py              # 2-byte interleaved checksum & chunk framing
-    │   └── screen_protocol.py      # Clock synchronization & frame streamer
-    ├── screen/
-    │   ├── canvas.py               # 320x172 RGB565 offscreen graphics compositor
-    │   ├── carousel.py             # Multi-screen carousel state machine
-    │   └── widgets/
-    │       ├── system_monitor.py   # Screen 1: CPU, RAM, Battery telemetry
-    │       ├── now_playing.py      # Screen 2: Spotify / Media + Animated EQ
-    │       └── clock_status.py     # Screen 3: Digital clock & system uptime
-    └── input/
-        └── knob_listener.py        # Real-time rotary knob rotation listener
-\\\
+- `python -m rk_studio` ouvre la fenêtre ; `--simulation` utilise un faux clavier et n'envoie rien.
+- `python -m rk_studio status` affiche l'état du clavier sans rien envoyer.
+- `python -m rk_studio send-test` simule l'envoi d'une image de test ; `--real` l'envoie vraiment, après confirmation.
+- Les tests n'utilisent jamais le vrai clavier.
 
----
-
-## 🛡️ Zero Hardware Risk
-
-This software operates strictly over standard **USB HID Feature Reports** (the exact same protocol used by DeviceDriver.exe). It **never modifies or re-flashes the microcontroller's ROM or bootloader**, meaning there is zero chance of bricking your physical keyboard.
+La conception et le protocole sont décrits dans `docs/superpowers/specs/2026-12-23-studio-ecran-design.md`.

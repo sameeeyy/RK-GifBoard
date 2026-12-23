@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QSize, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..library.store import Entry, LibraryError, LibraryStore
@@ -10,7 +10,7 @@ from ..media.animation import Animation, Edit
 from ..media.importer import MediaError
 from ..online import open_online
 from ..providers import PROVIDERS, GifProvider, ProviderError
-from .cards import CardGrid, PictureButton
+from .cards import CardGrid, PictureButton, plain_tooltip
 from .tasks import LatestTask
 
 _CARD = QSize(244, 133)
@@ -26,8 +26,8 @@ class LibraryCard(QWidget):
         else:
             service = PROVIDERS[entry.origin.provider].name if entry.origin.provider in PROVIDERS else "Internet"
             self.picture.caption = f"GIF en ligne ({service})\nCliquez pour le charger"
-        name = QLabel(entry.name)
-        name.setToolTip(entry.name)
+        name = QLabel(entry.name, textFormat=Qt.TextFormat.PlainText)
+        name.setToolTip(plain_tooltip(entry.name))
         name.setMaximumWidth(140)
         self.remove = QPushButton("Supprimer")
         self.remove.setAccessibleName(f"Supprimer {entry.name}")
@@ -57,7 +57,7 @@ class LibraryPanel(QWidget):
         self._fetch = fetch
         self._note = ""
         self.cards: list[LibraryCard] = []
-        self.status = QLabel(objectName="muted")
+        self.status = QLabel(objectName="muted", textFormat=Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         self.grid = CardGrid(_CARD.width())
         self.grid.column.addStretch()

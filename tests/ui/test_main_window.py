@@ -15,6 +15,7 @@ from rk_studio.media.animation import Animation, Frame
 from rk_studio.protocol.discovery import DeviceInfo, Selection
 from rk_studio.protocol.transport import FakeTransport, accept, reject
 from rk_studio.settings import KeyStore, Settings
+from rk_studio.ui.cards import plain_tooltip
 from rk_studio.ui.main_window import MainWindow
 from rk_studio.ui.upload_controller import UploadController
 
@@ -358,3 +359,28 @@ def test_theme_opens_in_the_editor(bench):
     bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
     assert bench.window.animation.name == "Vagues"
     assert bench.opened == []
+
+
+def test_unwritable_history_does_not_block_the_window(bench, monkeypatch):
+    def full(digest):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(bench.history, "record", full)
+    bench.load()
+    bench.send()
+    bench.qtbot.waitUntil(lambda: bench.window.send_button.isVisible() and bench.window.send_button.isEnabled())
+    assert "Envoyé" in bench.window.message_label.text()
+
+
+def test_long_names_do_not_widen_the_window(bench):
+    bench.load(animation("red"))
+    before = bench.window.minimumSizeHint().width()
+    bench.load(replace(animation("red"), name="tres long " * 60))
+    assert bench.window.minimumSizeHint().width() == before
+
+
+def test_names_from_the_internet_are_never_read_as_markup(bench):
+    window = bench.window
+    labels = [window.file_label, window.message_label, window.gif_panel.heading, window.gif_panel.status, window.library_panel.status]
+    assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels)
+    assert "<img" not in plain_tooltip("<img src='x'>")

@@ -1,5 +1,6 @@
 """Réglages de la recherche en ligne."""
 
+from keyring.errors import KeyringError
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
@@ -45,12 +46,12 @@ class SettingsDialog(QDialog):
         form.addRow("Clé", self.key)
         form.addRow("", keys)
         form.addRow("Contenu", self.content)
-        note = QLabel(
+        self.note = QLabel(
             "La clé est gardée dans le Gestionnaire d'identification de Windows. "
             "Le service reçoit seulement cette clé et vos recherches.",
             objectName="muted",
         )
-        note.setWordWrap(True)
+        self.note.setWordWrap(True)
 
         cancel = QPushButton("Fermer sans enregistrer")
         cancel.clicked.connect(self.reject)
@@ -66,7 +67,7 @@ class SettingsDialog(QDialog):
         page.setContentsMargins(24, 20, 24, 20)
         page.setSpacing(16)
         page.addLayout(form)
-        page.addWidget(note)
+        page.addWidget(self.note)
         page.addLayout(buttons)
 
         self.provider.currentIndexChanged.connect(self._show_provider)
@@ -90,7 +91,11 @@ class SettingsDialog(QDialog):
         self._show_provider()
 
     def _save(self) -> None:
-        self._settings.save(self.provider.currentData(), _LEVELS[self.content.currentText()], self.key.text())
+        try:
+            self._settings.save(self.provider.currentData(), _LEVELS[self.content.currentText()], self.key.text())
+        except (KeyringError, OSError):
+            self.note.setText("Enregistrement refusé par Windows. Redémarrez RK Studio et réessayez.")
+            return
         self.key.clear()
         self.changed = True
         self.accept()

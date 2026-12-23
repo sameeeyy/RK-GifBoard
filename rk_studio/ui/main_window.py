@@ -1,13 +1,14 @@
 """Fenêtre principale."""
 
 import hashlib
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -41,6 +43,8 @@ from .settings_dialog import SettingsDialog
 from .tasks import LatestTask
 from .theme_panel import ThemePanel
 from .upload_controller import UploadController
+
+log = logging.getLogger(__name__)
 
 _DONE = {
     "done": "Envoyé. L'animation est sur votre clavier.",
@@ -157,7 +161,9 @@ class MainWindow(QMainWindow):
 
         self.open_button = QPushButton("Ouvrir un fichier…")
         self.open_button.clicked.connect(self._choose_file)
-        self.file_label = QLabel("Aucun fichier ouvert", objectName="muted")
+        self.file_label = QLabel("Aucun fichier ouvert", objectName="muted", textFormat=Qt.TextFormat.PlainText)
+        # Un nom très long est coupé au lieu d'élargir la fenêtre.
+        self.file_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         source = QHBoxLayout()
         source.addWidget(self.open_button)
         source.addWidget(self.file_label, 1)
@@ -235,7 +241,7 @@ class MainWindow(QMainWindow):
 
         self.summary_label = QLabel(objectName="summary")
         self.reason_label = QLabel(objectName="muted")
-        self.message_label = QLabel(objectName="message")
+        self.message_label = QLabel(objectName="message", textFormat=Qt.TextFormat.PlainText)
         self.message_label.setWordWrap(True)
         self.count_label = QLabel(objectName="muted")
         self.progress = QProgressBar(textVisible=False)
@@ -549,7 +555,10 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, result: str) -> None:
         if result == "done":
-            self.history.record(self._sent_digest)
+            try:
+                self.history.record(self._sent_digest)
+            except OSError:
+                log.warning("Compteur d'envois non enregistré", exc_info=True)
         self._say(_DONE[result], "good" if result != "cancelled" else "")
         self._after_send()
 

@@ -1,4 +1,5 @@
 import pytest
+from keyring.errors import KeyringError
 from PySide6.QtWidgets import QLineEdit
 
 from rk_studio.providers import ContentFilter
@@ -45,3 +46,20 @@ def test_forgetting_a_key(qtbot, settings):
     qtbot.addWidget(dialog)
     dialog.forget.click()
     assert settings.keys.get("giphy") is None and dialog.changed
+
+
+def test_unavailable_credential_store_is_explained(qtbot, tmp_path):
+    class Broken(Backend):
+        def get_password(self, *args):
+            raise KeyringError("indisponible")
+
+        set_password = delete_password = get_password
+
+    settings = Settings(tmp_path / "s.json", KeyStore(Broken()))
+    assert settings.make_provider() is None
+    dialog = SettingsDialog(settings)
+    qtbot.addWidget(dialog)
+    dialog.key.setText("secret")
+    dialog.save_button.click()
+    assert dialog.result() == 0 and "Windows" in dialog.note.text()
+    assert "secret" not in dialog.note.text()
