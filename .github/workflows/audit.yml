@@ -1,0 +1,25 @@
+name: Audit des dépendances
+
+on:
+  schedule:
+    - cron: "17 6 1 * *" # le 1er de chaque mois
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Failles connues
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Installer pip-audit
+        run: python -m pip install pip-audit
+      # CVE-2026-137940 (Pillow, ImageMath) : sans correctif, et le projet n'utilise pas ImageMath.
+      # À retirer quand Pillow aura publié un correctif.
+      - name: Chercher les failles connues
+        run: python -m pip_audit . --ignore-vuln CVE-2026-137940

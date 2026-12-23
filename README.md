@@ -84,6 +84,7 @@ After installing from source:
 
 - `pre_commit` checks code style and security with Ruff, and looks for secrets with detect-secrets. `python -m pre_commit install` runs it on every commit.
 - GitHub Actions repeats these checks and the tests on every push to `main` and every pull request.
+- Once a month, GitHub Actions also looks for known vulnerabilities in the dependencies with pip-audit.
 - `python -m rk_gifboard` opens the window; `--simulation` uses a fake keyboard and sends nothing.
 - `python -m rk_gifboard status` shows the keyboard's status without sending anything.
 - `python -m rk_gifboard send-test` simulates sending a test image; `--real` actually sends it, after confirmation.
