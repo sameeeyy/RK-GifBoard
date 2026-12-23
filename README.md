@@ -1,12 +1,34 @@
 # RK Studio
 
+[![CI](https://github.com/sameeeyy/RK-Keyboard-OS/actions/workflows/ci.yml/badge.svg)](https://github.com/sameeeyy/RK-Keyboard-OS/actions/workflows/ci.yml)
+
 Créez et envoyez des images et des animations sur l'écran du clavier **Royal Kludge RK S98** (version française, branché en USB).
 
 RK Studio remplace la partie « écran » du logiciel RK. Les touches, les macros et l'éclairage restent dans le logiciel RK.
 
-## Démarrer
+Projet indépendant, sans lien avec Royal Kludge.
 
-Ouvrez `dist\RK Studio\RK Studio.exe`. Le programme a besoin de tout le dossier `RK Studio` : si vous le déplacez, déplacez le dossier entier.
+## Installer
+
+Il faut Windows, [Python 3.13](https://www.python.org/downloads/) ou plus récent, et Git.
+
+```powershell
+git clone https://github.com/sameeeyy/RK-Keyboard-OS.git
+cd RK-Keyboard-OS
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m rk_studio
+```
+
+Pour obtenir un programme Windows qui s'ouvre sans Python :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
+
+Il est créé dans `dist\RK Studio\RK Studio.exe`. Il a besoin de tout le dossier `RK Studio` : si vous le déplacez, déplacez le dossier entier.
+
+## Utiliser
 
 1. Branchez le clavier avec son câble USB et fermez le logiciel RK.
 2. Ouvrez une image, un GIF ou une vidéo, ou choisissez un thème.
@@ -44,14 +66,16 @@ Dans `%LOCALAPPDATA%\RK Studio` : bibliothèque, réglages, compteur d'envois et
 
 ## Pour développer
 
+Après l'installation ci-dessus :
+
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m pytest -n 4
+.\.venv\Scripts\python.exe -m pre_commit run --all-files
 .\.venv\Scripts\python.exe -m rk_studio --simulation
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
+- `pre_commit` vérifie le style et la sécurité du code avec Ruff, et cherche les secrets avec detect-secrets. `python -m pre_commit install` le lance à chaque commit.
+- GitHub Actions refait ces contrôles et les tests à chaque envoi sur `main` et à chaque pull request.
 - `python -m rk_studio` ouvre la fenêtre ; `--simulation` utilise un faux clavier et n'envoie rien.
 - `python -m rk_studio status` affiche l'état du clavier sans rien envoyer.
 - `python -m rk_studio send-test` simule l'envoi d'une image de test ; `--real` l'envoie vraiment, après confirmation.
