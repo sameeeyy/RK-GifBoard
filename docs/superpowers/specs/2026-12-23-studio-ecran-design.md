@@ -192,16 +192,19 @@ l'utilisateur). Durée 13,7 s.
 Deuxième essai le même jour : **2 images, animation correcte** (confirmé par l'utilisateur, délai demandé 1000 ms).
 Durée 26,6 s, 432 paquets, donc aucun renvoi. En moyenne par paquet : écriture 15,8 ms, attente de l'accusé 44,0 ms.
 
-Conséquence : compter environ **13 s par image**, soit 2 min 10 pour 10 images et 13 min pour 60 (extrapolé). Le
-programme attend surtout le clavier. L'interface doit annoncer cette durée avant l'envoi et faciliter la réduction du
-nombre d'images. Envoyer sans attendre les accusés est exclu : le logiciel RK ne le fait pas.
+Troisième essai : **60 images, boucle complète affichée**, reprise à la première image après la dernière (confirmé par
+l'utilisateur). Durée 775 s (12 min 55), 12 902 paquets, donc aucun renvoi. Écriture 16,1 ms, accusé 43,7 ms. Pendant
+l'envoi, la molette ne répond pas ; les autres touches marchent.
+
+Conséquence : compter environ **13 s par image**. Le programme attend surtout le clavier. L'interface doit annoncer
+cette durée avant l'envoi, prévenir pour la molette et faciliter la réduction du nombre d'images. Envoyer sans
+attendre les accusés est exclu : le logiciel RK ne le fait pas.
 
 Reste à confirmer :
 
-- Durée réelle d'un envoi de 60 images.
 - Comportement après annulation : ancienne animation, écran vide ou autre.
 - Nécessité de choisir « image personnalisée » dans le menu du clavier.
-- Unité et précision réelles du délai entre images.
+- Précision réelle du délai entre images (1000 ms demandé donne environ 1 s, non chronométré).
 
 ## Laissé au développeur
 
