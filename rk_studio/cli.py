@@ -20,6 +20,7 @@ from .testcard import test_card
 CONFIRMATION = "ENVOYER"
 TEST_DELAY_MS = 1000
 
+
 def _frame_count(text: str) -> int:
     count = int(text)
     if not 1 <= count <= MAX_FRAMES:

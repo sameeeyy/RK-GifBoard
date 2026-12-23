@@ -193,5 +193,11 @@ def _draw_text(image: Image.Image, layer: TextLayer) -> None:
     y, anchor = {"top": (8, "ma"), "middle": (86, "mm"), "bottom": (164, "md")}[layer.position]
     # Contour sombre : le texte reste lisible sur tous les fonds.
     ImageDraw.Draw(image).text(
-        (160, y), layer.text, font=load_font(layer.size), fill=layer.color, anchor=anchor, stroke_width=2, stroke_fill="black"
+        (160, y),
+        layer.text,
+        font=load_font(layer.size),
+        fill=layer.color,
+        anchor=anchor,
+        stroke_width=2,
+        stroke_fill="black",
     )

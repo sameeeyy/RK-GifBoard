@@ -21,7 +21,13 @@ def klipy_item(i):
     def rendition(name, size):
         return {"gif": {"url": f"https://static.klipy.com/{i}/{name}.gif", "width": size, "height": size, "size": 1}}
 
-    return {"id": i, "slug": f"s-{i}", "title": f"GIF {i}", "type": "gif", "file": {"hd": rendition("hd", 498), "sm": rendition("sm", 220)}}
+    return {
+        "id": i,
+        "slug": f"s-{i}",
+        "title": f"GIF {i}",
+        "type": "gif",
+        "file": {"hd": rendition("hd", 498), "sm": rendition("sm", 220)},
+    }
 
 
 class Server:
@@ -49,7 +55,9 @@ def klipy(reply, **options):
 
 def giphy_page(count, total, offset=0):
     items = [giphy_item(i) for i in range(count)]
-    return httpx.Response(200, json={"data": items, "pagination": {"offset": offset, "count": count, "total_count": total}})
+    return httpx.Response(
+        200, json={"data": items, "pagination": {"offset": offset, "count": count, "total_count": total}}
+    )
 
 
 def test_giphy_search():
@@ -57,11 +65,23 @@ def test_giphy_search():
     page = provider.search("chat noir", None)
     url = server.requests[0].url
     assert (url.host, url.path) == ("api.giphy.com", "/v1/gifs/search")
-    assert dict(url.params) == {"api_key": KEY, "limit": "24", "offset": "0", "rating": "g", "q": "chat noir", "lang": "fr"}
+    assert dict(url.params) == {
+        "api_key": KEY,
+        "limit": "24",
+        "offset": "0",
+        "rating": "g",
+        "q": "chat noir",
+        "lang": "fr",
+    }
     assert len(page.items) == 24 and page.next_cursor == "24"
     assert page.items[3] == GifResult(
-        "3", "GIF 3", "https://media.giphy.com/3/small.gif?cid=1", "https://media.giphy.com/3/medium.gif?cid=1",
-        "https://giphy.com/gifs/3", 480, 270,
+        "3",
+        "GIF 3",
+        "https://media.giphy.com/3/small.gif?cid=1",
+        "https://media.giphy.com/3/medium.gif?cid=1",
+        "https://giphy.com/gifs/3",
+        480,
+        270,
     )
 
 
@@ -90,12 +110,21 @@ def test_giphy_trending():
 
 
 def test_klipy_search_and_pages():
-    body = {"result": True, "data": {"data": [klipy_item(i) for i in range(24)], "current_page": 2, "per_page": 24, "has_next": True}}
+    body = {
+        "result": True,
+        "data": {"data": [klipy_item(i) for i in range(24)], "current_page": 2, "per_page": 24, "has_next": True},
+    }
     provider, server = klipy(httpx.Response(200, json=body))
     page = provider.search("chat", "2")
     url = server.requests[0].url
     assert (url.host, url.path) == ("api.klipy.com", f"/api/v1/{KEY}/gifs/search")
-    assert dict(url.params) == {"page": "2", "per_page": "24", "content_filter": "high", "format_filter": "gif", "q": "chat"}
+    assert dict(url.params) == {
+        "page": "2",
+        "per_page": "24",
+        "content_filter": "high",
+        "format_filter": "gif",
+        "q": "chat",
+    }
     assert page.next_cursor == "3"
     assert page.items[0] == GifResult(
         "s-0", "GIF 0", "https://static.klipy.com/0/sm.gif", "https://static.klipy.com/0/hd.gif", None, 498, 498
@@ -103,7 +132,10 @@ def test_klipy_search_and_pages():
 
 
 def test_klipy_last_page_and_unusable_items():
-    body = {"result": True, "data": {"data": [{"type": "ad", "content": "<b>pub</b>"}, klipy_item(1)], "has_next": False}}
+    body = {
+        "result": True,
+        "data": {"data": [{"type": "ad", "content": "<b>pub</b>"}, klipy_item(1)], "has_next": False},
+    }
     provider, _ = klipy(httpx.Response(200, json=body))
     page = provider.trending(None)
     assert [item.id for item in page.items] == ["s-1"]
@@ -175,7 +207,11 @@ def test_klipy_answers_404_for_a_bad_key():
 @pytest.mark.parametrize("url", ["http://media.giphy.com/a.gif", "file:///c:/a.gif", "", None])
 def test_results_without_a_secure_address_are_skipped(url):
     item = giphy_item(1, fixed_width_small={"url": url}, downsized_medium={"url": url})
-    provider, _ = giphy(httpx.Response(200, text=json.dumps({"data": [item], "pagination": {"offset": 0, "count": 1, "total_count": 1}})))
+    provider, _ = giphy(
+        httpx.Response(
+            200, text=json.dumps({"data": [item], "pagination": {"offset": 0, "count": 1, "total_count": 1}})
+        )
+    )
     assert provider.search("x", None).items == ()
 
 
@@ -192,7 +228,9 @@ def test_klipy_by_id():
     assert dict(server.requests[0].url.params) == {"slugs": "s-7"}
 
 
-@pytest.mark.parametrize("make, reply", [(giphy, httpx.Response(404)), (klipy, httpx.Response(200, json={"data": {"data": []}}))])
+@pytest.mark.parametrize(
+    "make, reply", [(giphy, httpx.Response(404)), (klipy, httpx.Response(200, json={"data": {"data": []}}))]
+)
 def test_removed_gif(make, reply):
     provider, _ = make(reply)
     with pytest.raises(ProviderError) as caught:

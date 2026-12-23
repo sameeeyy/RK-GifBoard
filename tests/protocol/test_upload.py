@@ -115,6 +115,7 @@ def test_packet_accepted_on_last_retry_continues():
 def test_wrong_index_is_a_rejection():
     def wrong(i, r):
         return [bytes([9, 0x0A, 6, 1, 77, 0, 0, 0])]
+
     t = FakeTransport(lambda i, r: (wrong if r[1] == 0x0C else accept)(i, r))
     with pytest.raises(UploadFailed) as e:
         run(t)
@@ -125,8 +126,10 @@ def test_wrong_index_is_a_rejection():
 
 def control_byte4(value, accepted=1):
     """Le clavier met une valeur quelconque dans l'octet 4 des accusés de contrôle."""
+
     def odd(i, r):
         return [bytes([9, 0x0A, 6, accepted, value, 0, 0, 0])]
+
     return lambda i, r: (odd if r[1] == 0x0D else accept)(i, r)
 
 
@@ -171,7 +174,9 @@ def test_unrelated_reports_are_skipped_but_do_not_extend_the_wait():
 
     t = Chatty()
     with pytest.raises(UploadFailed) as e:
-        UploadSession(t, sleep=lambda s: None, clock=lambda: now[0]).run([FRAME], 1000, lambda a, b: None, lambda: False)
+        UploadSession(t, sleep=lambda s: None, clock=lambda: now[0]).run(
+            [FRAME], 1000, lambda a, b: None, lambda: False
+        )
     assert e.value.reason == "timeout"
 
 

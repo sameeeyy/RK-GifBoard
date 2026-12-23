@@ -39,7 +39,12 @@ def test_secure_redirect_is_followed(tmp_path):
 
 def test_plain_http_is_refused_without_a_request(tmp_path):
     calls = []
-    refused(tmp_path, lambda r: calls.append(r) or httpx.Response(200, content=GIF), "invalid_response", url="http://a.example/a.gif")
+    refused(
+        tmp_path,
+        lambda r: calls.append(r) or httpx.Response(200, content=GIF),
+        "invalid_response",
+        url="http://a.example/a.gif",
+    )
     assert calls == []
 
 
@@ -55,7 +60,9 @@ def test_redirect_to_plain_http_is_refused(tmp_path):
 
 
 def test_endless_redirects_are_refused(tmp_path):
-    refused(tmp_path, lambda r: httpx.Response(302, headers={"location": "https://media.example/a.gif"}), "invalid_response")
+    refused(
+        tmp_path, lambda r: httpx.Response(302, headers={"location": "https://media.example/a.gif"}), "invalid_response"
+    )
 
 
 def test_big_file_is_stopped_while_streaming(tmp_path):

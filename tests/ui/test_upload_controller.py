@@ -71,7 +71,9 @@ def test_cancel_stops_and_second_start_is_ignored(bench, qtbot):
     assert bench.transport.sent[-1][8] == 0x80
 
 
-@pytest.mark.parametrize("change, reason", [({"rk": True}, "rk_running"), ({"selection": Selection("absent", None)}, "changed")])
+@pytest.mark.parametrize(
+    "change, reason", [({"rk": True}, "rk_running"), ({"selection": Selection("absent", None)}, "changed")]
+)
 def test_nothing_is_opened_if_the_situation_changed(bench, qtbot, change, reason):
     vars(bench).update(change)
     with qtbot.waitSignal(bench.controller.failed) as signal:

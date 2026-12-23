@@ -231,7 +231,9 @@ def test_dropping_a_file_opens_it(bench, tmp_path):
     data = QMimeData()
     data.setUrls([QUrl.fromLocalFile(str(path))])
     bench.window.dropEvent(
-        QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QDropEvent(
+            QPointF(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        )
     )
     bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
     assert bench.window.clip.images[0].getpixel((160, 86)) == (0, 255, 0)
@@ -381,7 +383,13 @@ def test_long_names_do_not_widen_the_window(bench):
 
 def test_names_from_the_internet_are_never_read_as_markup(bench):
     window = bench.window
-    labels = [window.file_label, window.message_label, window.gif_panel.heading, window.gif_panel.status, window.library_panel.status]
+    labels = [
+        window.file_label,
+        window.message_label,
+        window.gif_panel.heading,
+        window.gif_panel.status,
+        window.library_panel.status,
+    ]
     assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels)
     assert "<img" not in plain_tooltip("<img src='x'>")
 

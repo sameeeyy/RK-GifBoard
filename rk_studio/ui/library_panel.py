@@ -98,7 +98,9 @@ class LibraryPanel(QWidget):
         if entry.origin:
             provider = self._make_provider(entry.origin.provider)
             if provider is None:
-                self.status.setText("Ce GIF vient d'Internet. Ajoutez d'abord votre clé dans les réglages de « GIF en ligne ».")
+                self.status.setText(
+                    "Ce GIF vient d'Internet. Ajoutez d'abord votre clé dans les réglages de « GIF en ligne »."
+                )
                 return
         self.status.setText("Ouverture…")
         store, fetch = self._store, self._fetch

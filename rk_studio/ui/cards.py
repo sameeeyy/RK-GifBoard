@@ -65,7 +65,9 @@ class PictureButton(QAbstractButton):
             font.setPixelSize(14)
             p.setFont(font)
             p.setPen(style.color(style.MUTED))
-            p.drawText(area.adjusted(12, 0, -12, 0), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.caption)
+            p.drawText(
+                area.adjusted(12, 0, -12, 0), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.caption
+            )
         if self.hasFocus() or self.underMouse() or self.isChecked():
             p.strokePath(path, style.pen(style.AMBER if self.isChecked() or self.hasFocus() else style.TEXT, 3))
 

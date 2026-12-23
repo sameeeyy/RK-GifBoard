@@ -6,7 +6,13 @@ from rk_studio.media.convert import from_rgb565, to_rgb565
 
 @pytest.mark.parametrize(
     "color, expected",
-    [((255, 0, 0), "f8 00"), ((0, 255, 0), "07 e0"), ((0, 0, 255), "00 1f"), ((255, 255, 255), "ff ff"), ((8, 4, 8), "08 21")],
+    [
+        ((255, 0, 0), "f8 00"),
+        ((0, 255, 0), "07 e0"),
+        ((0, 0, 255), "00 1f"),
+        ((255, 255, 255), "ff ff"),
+        ((8, 4, 8), "08 21"),
+    ],
 )
 def test_reference_colours(color, expected):
     data = to_rgb565(Image.new("RGB", (320, 172), color))

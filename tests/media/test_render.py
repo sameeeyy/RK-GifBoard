@@ -63,7 +63,10 @@ def test_delay_never_exceeds_the_protocol_limit():
     assert render(clip(200_000), Edit()).delay_ms == 65535
 
 
-@pytest.mark.parametrize("edit", [Edit(start_ms=500, end_ms=500), Edit(start_ms=5000), Edit(speed=0), Edit(max_frames=61), Edit(max_frames=0)])
+@pytest.mark.parametrize(
+    "edit",
+    [Edit(start_ms=500, end_ms=500), Edit(start_ms=5000), Edit(speed=0), Edit(max_frames=61), Edit(max_frames=0)],
+)
 def test_impossible_edits_are_refused(edit):
     with pytest.raises(ValueError):
         render(clip(1000), edit)
@@ -76,7 +79,12 @@ def picture_of(image, edit=Edit()):  # noqa: B008 - Edit est immuable
 @pytest.mark.parametrize("size", [(400, 400), (480, 270), (200, 900), (900, 200)])
 def test_whole_image_is_shown_by_default(size):
     image = Image.new("RGB", size, "blue")
-    for corner in ((0, 0), (size[0] - size[0] // 8, 0), (0, size[1] - size[1] // 8), (size[0] - size[0] // 8, size[1] - size[1] // 8)):
+    for corner in (
+        (0, 0),
+        (size[0] - size[0] // 8, 0),
+        (0, size[1] - size[1] // 8),
+        (size[0] - size[0] // 8, size[1] - size[1] // 8),
+    ):
         image.paste("red", (*corner, corner[0] + size[0] // 8, corner[1] + size[1] // 8))
     shown = picture_of(image)
     left, top, right, bottom = shown.getbbox()  # partie non noire

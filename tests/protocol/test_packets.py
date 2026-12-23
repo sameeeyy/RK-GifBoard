@@ -56,7 +56,9 @@ def test_ack():
     assert parse_ack(bytes([9, 0x0A, 2, 1, 5, 0, 0, 0])) is None
 
 
-@pytest.mark.parametrize("report", [b"", bytes([9, 0x0A, 6, 1]), bytes([5, 0x0A, 6, 1, 0, 0, 0, 0]), bytes([9, 1, 6, 1, 0, 0, 0, 0])])
+@pytest.mark.parametrize(
+    "report", [b"", bytes([9, 0x0A, 6, 1]), bytes([5, 0x0A, 6, 1, 0, 0, 0, 0]), bytes([9, 1, 6, 1, 0, 0, 0, 0])]
+)
 def test_other_reports_are_not_acks(report):
     assert parse_ack(report) is None
 

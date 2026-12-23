@@ -24,7 +24,13 @@ def results(start, count):
 
 
 class FakeProvider:
-    code, name, attribution, placeholder, key_page = "giphy", "GIPHY", "Powered By GIPHY", "Rechercher sur GIPHY", "https://x/"
+    code, name, attribution, placeholder, key_page = (
+        "giphy",
+        "GIPHY",
+        "Powered By GIPHY",
+        "Rechercher sur GIPHY",
+        "https://x/",
+    )
 
     def __init__(self):
         self.calls, self.error = [], None

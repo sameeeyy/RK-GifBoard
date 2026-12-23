@@ -7,9 +7,18 @@ from rk_studio.library.store import LibraryError, LibraryStore
 from rk_studio.media.animation import Animation, ColorAdjust, Edit, Frame, Origin, TextLayer, crop_for
 
 CLIP = Animation(
-    (Frame(Image.new("RGB", (480, 270), (200, 40, 40)), 120), Frame(Image.new("RGB", (480, 270), (20, 40, 200)), 480)), "Chat : é/\\*"
+    (Frame(Image.new("RGB", (480, 270), (200, 40, 40)), 120), Frame(Image.new("RGB", (480, 270), (20, 40, 200)), 480)),
+    "Chat : é/\\*",
 )
-EDIT = Edit(crop_for((480, 270), 2, 0.3, 0.4), 120, 600, 1.5, TextLayer("Été", (1, 2, 3), 30, "top"), ColorAdjust(1.1, 0.9, 0.5), 12)
+EDIT = Edit(
+    crop_for((480, 270), 2, 0.3, 0.4),
+    120,
+    600,
+    1.5,
+    TextLayer("Été", (1, 2, 3), 30, "top"),
+    ColorAdjust(1.1, 0.9, 0.5),
+    12,
+)
 
 
 @pytest.fixture

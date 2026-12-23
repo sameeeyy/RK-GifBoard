@@ -17,7 +17,9 @@ class Particles(LoopTheme):
         light, night = colors
         # Dégradé vertical, plus clair en bas.
         sky = Image.linear_gradient("L").resize(SCREEN_SIZE)
-        image = Image.composite(Image.new("RGB", SCREEN_SIZE, dark(night, 0.75)), Image.new("RGB", SCREEN_SIZE, dark(night, 0.12)), sky)
+        image = Image.composite(
+            Image.new("RGB", SCREEN_SIZE, dark(night, 0.75)), Image.new("RGB", SCREEN_SIZE, dark(night, 0.12)), sky
+        )
         dots = Image.new("RGB", SCREEN_SIZE)
         draw = ImageDraw.Draw(dots)
         random = Random(98)  # noqa: S311 - toujours le même tirage : les images successives se suivent

@@ -68,19 +68,23 @@ def test_start_packet():
     assert p[:13].hex(" ") == "09 0d 00 00 01 00 05 00 40 01 00 34 03"
     assert not any(p[13:])
 
+
 def test_end_and_cancel_state_bits():
     assert animation_packet(AnimState.END_OK, 1, 1000)[8:13].hex(" ") == "00 01 00 e8 03"
     assert animation_packet(AnimState.CANCEL, 1, 1000)[8] == 0x80
 
+
 def test_frame_packets():
-    ps = frame_packets(3, bytes(range(256)) * 430)      # 110080 bytes
+    ps = frame_packets(3, bytes(range(256)) * 430)  # 110080 bytes
     assert len(ps) == 215 and all(len(p) == 520 for p in ps)
     assert ps[214][:8].hex(" ") == "09 0c 00 03 d6 00 00 02"
     assert ps[0][8:] == bytes(range(256)) * 2
 
+
 def test_time_packet():
     p = time_packet(datetime(2026, 12, 23, 14, 5, 9), volume=40)
     assert p[:22].hex(" ") == "09 0b 00 00 01 00 0e 00 28 00 00 ea 07 0c 17 0e 05 09 03 00 00 00"
+
 
 def test_ack():
     assert parse_ack(bytes([9, 0x0A, 6, 1, 214, 0, 0, 0])) == Ack(True, 214)
