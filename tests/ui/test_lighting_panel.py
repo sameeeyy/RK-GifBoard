@@ -7,16 +7,17 @@ from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit, QMainWindow
 
 from rk_gifboard import messages
 from rk_gifboard.lighting.effects import EFFECTS
-from rk_gifboard.lighting.layout import KEYS
+from rk_gifboard.lighting.layout import KEYS, ZONES
 from rk_gifboard.lighting.palettes import PALETTES
-from rk_gifboard.lighting.settings import LightSettings, Phase, render
+from rk_gifboard.lighting.settings import PAINTED, LightSettings, Phase, render
 from rk_gifboard.lighting.store import MAX_RECENT, LightingState, LightingStore, Look
 from rk_gifboard.protocol.discovery import Status
 from rk_gifboard.ui import style
 from rk_gifboard.ui.keyboard_view import KeyboardView
 from rk_gifboard.ui.lighting_panel import LightingPanel
 
-RED, BLUE, WHITE = (255, 0, 0), (0, 0, 255), (255, 255, 255)
+RED, BLUE, WHITE, BLACK = (255, 0, 0), (0, 0, 255), (255, 255, 255), (0, 0, 0)
+CTRL = Qt.KeyboardModifier.ControlModifier
 
 
 class Bench:
@@ -72,11 +73,36 @@ class Bench:
     def preset_names(self):
         return [self.panel.presets.itemText(i) for i in range(self.panel.presets.count())]
 
+    def paint(self):
+        """Passe à « Mes touches »."""
+        self.panel.effect_buttons[PAINTED].click()
+
+    def stroke(self, *leds):
+        """Glisse sur le clavier dessiné, d'une touche à la suivante."""
+        view, points = self.panel.view, []
+        for led in leds:
+            key = KEYS[position(led)]
+            points.append(view.to_widget(key.x + key.width / 2, key.y + key.height / 2).toPoint())
+        self.qtbot.mousePress(view, Qt.MouseButton.LeftButton, pos=points[0])
+        for point in points[1:]:
+            self.qtbot.mouseMove(view, point)
+        self.qtbot.mouseRelease(view, Qt.MouseButton.LeftButton, pos=points[-1])
+
     def rate(self):
         """Vitesse réelle des animations."""
         before = self.phase.now()
         self.time += 1
         return self.phase.now() - before
+
+
+def position(led):
+    (index,) = [i for i, key in enumerate(KEYS) if key.led == led]
+    return index
+
+
+def painted(panel, color):
+    """Positions des touches de cette couleur."""
+    return {i for i, key in enumerate(panel.settings().keys) if key == color}
 
 
 @pytest.fixture
@@ -130,10 +156,10 @@ def test_first_direction_of_each_effect(panel):
 
 
 def test_direction_is_disabled_when_unused(panel):
-    for name, button in panel.effect_buttons.items():
-        button.click()
+    for name, effect in EFFECTS.items():
+        panel.effect_buttons[name].click()
         enabled = {direction.isEnabled() for direction in panel.direction_buttons.values()}
-        assert enabled == {EFFECTS[name].uses_direction}
+        assert enabled == {effect.uses_direction}
 
 
 def test_color_count_stays_between_1_and_4(bench, panel):
@@ -278,6 +304,205 @@ def test_original_colors(bench, panel):
     panel.reset_button.click()
     assert panel.settings().colors == EFFECTS["aurora"].colors
     assert not panel.reset_button.isEnabled()
+
+
+# --- Mes touches ---
+
+UNPAINTED = (BLACK,) * len(KEYS)
+
+
+def test_painting_reaches_the_engine_and_the_file(bench, panel):
+    panel.show()
+    bench.paint()
+    assert panel.settings().effect == PAINTED and panel.settings().keys == UNPAINTED
+    bench.edit(RED)
+    bench.changed.clear()
+    bench.stroke(8)
+    assert painted(panel, RED) == {position(8)} and bench.changed == [panel.settings()]
+    bench.stroke(2, 62)
+    assert painted(panel, RED) == {position(led) for led in (2, 8, 14, 20, 26, 32, 38, 44, 50, 56, 62)}
+    panel.hide()
+
+    again = bench.open()
+    assert again.settings() == panel.settings() and again.effect_buttons[PAINTED].isChecked()
+    assert again.state.brush == again.picker.color() == RED
+
+
+def test_brush_changes_do_not_change_the_settings(bench, panel, qtbot):
+    bench.paint()
+    before, brush = panel.settings(), panel.state.brush
+    assert panel.picker.color() == brush
+    bench.changed.clear()
+    bench.edit(RED)
+    qtbot.keyClick(panel.picker.square, Qt.Key.Key_Down)
+    assert panel.settings() == before and bench.changed == []
+    assert panel.state.brush == panel.picker.color() != RED
+    panel.picker.settle()
+    assert panel.state.recent == (panel.state.brush, RED)
+
+
+def test_brush_and_effect_colours_are_kept_apart(bench, panel):
+    bench.edit(BLUE)
+    bench.paint()
+    bench.edit(RED)
+    panel.effect_buttons["aurora"].click()
+    assert panel.picker.color() == panel.settings().colors[0] == BLUE and panel.state.brush == RED
+    bench.edit(WHITE)
+    bench.paint()
+    assert panel.picker.color() == panel.state.brush == RED
+
+
+def test_typed_code_is_the_colour_of_the_next_stroke(bench, panel, qtbot):
+    """Même sans la touche Entrée. Ctrl+Z défait ensuite le geste, pas le code."""
+    with qtbot.waitActive(panel):
+        panel.show()
+        panel.activateWindow()
+    bench.paint()
+    panel.picker.code.setFocus()
+    panel.picker.code.selectAll()
+    qtbot.keyClicks(panel.picker.code, "ff0000")
+    bench.stroke(8)
+    assert painted(panel, RED) == {position(8)}
+    qtbot.keyClick(panel.focusWidget(), Qt.Key.Key_Z, CTRL)
+    assert panel.settings().keys == UNPAINTED and panel.picker.code.text() == "#FF0000"
+
+
+def test_undo_reverts_a_whole_stroke(bench, panel):
+    bench.paint()
+    bench.edit(RED)
+    undo = panel.tools.undo_button
+    assert not undo.isEnabled()
+    bench.stroke(8)
+    one = panel.settings()
+    bench.stroke(2, 62)
+    bench.stroke(2, 62)  # ne change rien : pas un geste de plus
+    undo.click()
+    assert panel.settings() == one and undo.isEnabled()
+    undo.click()
+    assert panel.settings().keys == UNPAINTED and not undo.isEnabled()
+
+
+def test_undo_keeps_other_settings(bench, panel):
+    bench.paint()
+    bench.stroke(8)
+    panel.brightness.setValue(20)
+    panel.tools.undo_button.click()
+    assert panel.settings().keys == UNPAINTED and panel.settings().brightness == 20
+
+
+def test_undo_goes_back_50_strokes(bench, panel):
+    bench.paint()
+    paintings = [panel.settings().keys]
+    for n in range(1, 53):
+        bench.edit((n, 0, 0))
+        bench.stroke(8)
+        paintings.append(panel.settings().keys)
+    count = 0
+    while panel.tools.undo_button.isEnabled():
+        panel.tools.undo_button.click()
+        count += 1
+    assert count == 50 and panel.settings().keys == paintings[2]
+
+
+def test_actions_during_a_stroke_keep_the_steps_in_order(bench, panel, qtbot):
+    """Zone choisie au clavier pendant que la souris est encore enfoncée."""
+    bench.paint()
+    bench.edit(RED)
+    panel.view.pressed.emit(position(8))
+    dragged = panel.settings().keys
+    panel.tools.zone_buttons["arrows"].click()
+    zoned = panel.settings().keys
+    panel.view.entered.emit(position(14))
+    panel.view.released.emit()
+    for expected in (zoned, dragged, UNPAINTED):
+        panel.tools.undo_button.click()
+        assert panel.settings().keys == expected
+
+
+def test_eraser_and_zones(bench, panel):
+    bench.paint()
+    bench.edit(RED)
+    for name, button in panel.tools.zone_buttons.items():
+        panel.tools.zone_buttons["all"].click()
+        bench.edit(BLUE)
+        button.click()
+        assert painted(panel, BLUE) == ZONES[name][1]
+        bench.edit(RED)
+    panel.tools.zone_buttons["all"].click()
+    panel.tools.eraser_button.click()
+    panel.tools.zone_buttons["numpad"].click()
+    bench.stroke(8)
+    assert painted(panel, BLACK) == ZONES["numpad"][1] | {position(8)}
+    panel.tools.undo_button.click()
+    assert painted(panel, BLACK) == ZONES["numpad"][1]
+    panel.tools.undo_button.click()
+    assert painted(panel, RED) == ZONES["all"][1]
+
+
+def test_leaving_and_coming_back_keeps_the_painting(bench, panel):
+    panel.show()
+    bench.paint()
+    bench.stroke(8, 62)
+    drawn = panel.settings()
+    panel.effect_buttons["fire"].click()
+    assert panel.settings().keys == () and panel.settings().colors == EFFECTS["fire"].colors
+    bench.stroke(12)
+    bench.paint()
+    assert panel.settings() == drawn
+
+    panel.effect_buttons["fire"].click()
+    panel.hide()
+    again = bench.open()
+    assert again.settings().effect == "fire"
+    bench.paint()
+    assert again.settings() == drawn
+
+
+def test_painted_preset_replaces_the_painting_and_can_be_undone(bench, panel):
+    bench.paint()
+    bench.edit(RED)
+    bench.stroke(8)
+    bench.save_preset("Rouge")
+    bench.edit(BLUE)
+    panel.tools.zone_buttons["all"].click()
+    blue = panel.settings()
+
+    for start in (PAINTED, "fire"):
+        panel.effect_buttons[start].click()
+        bench.pick("Rouge")
+        assert panel.settings() == panel.state.presets["Rouge"] and painted(panel, RED) == {position(8)}
+        assert panel.presets.currentText() == "Rouge" and panel.picker.color() == BLUE
+        panel.tools.undo_button.click()
+        assert panel.settings() == blue and panel.presets.currentIndex() == -1
+
+
+def test_ambience_preset_leaves_the_painting_alone(bench, panel):
+    bench.save_preset("Aurore")
+    bench.paint()
+    bench.stroke(8)
+    drawn = panel.settings()
+    bench.pick("Aurore")
+    assert panel.settings().effect == "aurora" and panel.settings().keys == ()
+    bench.paint()
+    assert panel.settings() == drawn
+    panel.tools.undo_button.click()
+    assert panel.settings().keys == UNPAINTED and not panel.tools.undo_button.isEnabled()
+
+
+def test_painting_shows_its_tools_without_moving_the_keyboard(panel):
+    panel.setStyleSheet(style.SHEET)
+    panel.resize(panel.minimumSizeHint())
+    panel.show()
+    useless = (panel.color_buttons[0], panel.palette_buttons[0], panel.speed, panel.direction_buttons["up"])
+    places = set()
+    for name, button in panel.effect_buttons.items():
+        button.click()
+        panel.layout().activate()
+        places.add(panel.view.geometry().getRect())
+        assert panel.tools.isVisible() == (name == PAINTED)
+        assert {control.isVisible() for control in useless} == {name != PAINTED}
+        assert panel.brightness.isVisible() and panel.presets.isVisible() and panel.picker.isVisible()
+    assert len(places) == 1
 
 
 # --- Vitesse et annonces ---
@@ -641,7 +866,9 @@ def test_enter_is_l_shaped(view):
 # --- Utilisation au clavier et taille ---
 
 
-def test_every_control_is_reachable_and_named(panel):
+@pytest.mark.parametrize("effect", ["aurora", PAINTED])
+def test_every_control_is_reachable_and_named(panel, effect):
+    panel.effect_buttons[effect].click()
     panel.show()
     controls = [w for kind in (QAbstractButton, QSlider, QComboBox, QLineEdit) for w in panel.findChildren(kind)]
     shown = [control for control in controls if control.isVisible()]

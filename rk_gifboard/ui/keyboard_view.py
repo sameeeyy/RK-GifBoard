@@ -1,6 +1,8 @@
 """Clavier dessiné : une couleur par touche, comme sur le vrai."""
 
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
+from math import ceil
+
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -28,6 +30,11 @@ class KeyboardView(QWidget):
 
     Les contours adoucis, longs à calculer, ne le sont qu'une fois par taille."""
 
+    # Positions dans KEYS, seulement après `set_interactive(True)`
+    pressed = Signal(int)
+    entered = Signal(int)  # autre touche atteinte, bouton de la souris enfoncé
+    released = Signal()  # fin du geste, même commencé entre deux touches
+
     def __init__(self):
         super().__init__()
         self.setMinimumSize(480, 168)
@@ -38,6 +45,10 @@ class KeyboardView(QWidget):
         self._colors = [_BLACK] * len(KEYS)
         self._halo = QImage(round(_WIDTH / _HALO_STEP), round(_HEIGHT / _HALO_STEP), _FORMAT)
         self._spots = [_halo_spot(QRectF(key.x, key.y, key.width, key.height)) for key in KEYS]
+        self._interactive = False
+        self._hovered: int | None = None  # touche sous la souris
+        self._drag: QPointF | None = None  # dernier point du geste en cours
+        self._last: int | None = None  # dernière touche annoncée pendant ce geste
         self._place()
 
     def sizeHint(self) -> QSize:
@@ -52,6 +63,85 @@ class KeyboardView(QWidget):
     def to_widget(self, x: float, y: float) -> QPointF:
         """Point de la table des touches, en pixels de ce dessin."""
         return QPointF(self._case.x() + (x - _LEFT) * self._unit, self._case.y() + (y - _TOP) * self._unit)
+
+    def key_at(self, position: QPointF) -> int | None:
+        """Touche dessinée à cet endroit : sa position dans KEYS."""
+        return next((i for i, path in enumerate(self._paths) if path.contains(position)), None)
+
+    # --- Souris ---
+
+    def set_interactive(self, on: bool) -> None:
+        """Les touches répondent à la souris."""
+        if on == self._interactive:
+            return
+        self._interactive = on
+        self.setMouseTracking(on)
+        # Prendre le clavier au clic applique un code couleur en cours de frappe avant de colorier.
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus if on else Qt.FocusPolicy.NoFocus)
+        if on:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+            self._hover(None)
+            self._end_drag()
+
+    def mousePressEvent(self, event):
+        if not self._interactive or event.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(event)
+            return
+        self._drag = event.position()
+        self._last = self.key_at(self._drag)
+        if self._last is not None:
+            self.pressed.emit(self._last)
+
+    def mouseMoveEvent(self, event):
+        if not self._interactive:
+            super().mouseMoveEvent(event)
+            return
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._drag_to(event.position())
+        else:
+            self._end_drag()  # bouton relâché sans que Windows l'ait dit
+        self._hover(self.key_at(event.position()))
+
+    def mouseReleaseEvent(self, event):
+        if not self._interactive or event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+        self._drag_to(event.position())
+        self._end_drag()
+
+    def leaveEvent(self, event):
+        self._hover(None)
+
+    def hideEvent(self, event):
+        self._hover(None)
+        self._end_drag()
+
+    def _drag_to(self, end: QPointF) -> None:
+        """Annonce toutes les touches traversées : un geste rapide n'envoie que quelques points à Windows."""
+        if self._drag is None:
+            return
+        start, self._drag = self._drag, end
+        way = end - start
+        steps = ceil(max(abs(way.x()), abs(way.y())))  # un pixel à la fois
+        for step in range(1, steps + 1):
+            key = self.key_at(start + way * (step / steps))
+            if key not in (None, self._last):
+                self._last = key
+                self.entered.emit(key)
+
+    def _end_drag(self) -> None:
+        if self._drag is not None:
+            self._drag = None
+            self.released.emit()
+
+    def _hover(self, key: int | None) -> None:
+        if key != self._hovered:
+            self._hovered = key
+            self.update()
+
+    # --- Dessin ---
 
     def resizeEvent(self, event):
         self._place()
@@ -81,12 +171,13 @@ class KeyboardView(QWidget):
         p.setBrush(QColor(style.BEZEL))
         p.drawRoundedRect(self._case, 14 * self._unit, 14 * self._unit)
         p.resetTransform()
+        self._paths = [self._key_path(key) for key in KEYS]
         self._boxes = []
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
-        for key in KEYS:
-            path = to_image.map(self._key_path(key))
-            p.fillPath(path, Qt.GlobalColor.black)
-            self._boxes.append(path.boundingRect().toAlignedRect())
+        for path in self._paths:
+            hole = to_image.map(path)
+            p.fillPath(hole, Qt.GlobalColor.black)
+            self._boxes.append(hole.boundingRect().toAlignedRect())
         p.end()
 
     def _key_path(self, key: Key) -> QPainterPath:
@@ -112,6 +203,12 @@ class KeyboardView(QWidget):
         p.fillRect(self.rect(), QColor(style.INK))
         p.scale(1 / self._ratio, 1 / self._ratio)  # l'image est déjà en pixels de l'écran
         p.drawImage(self._corner, self._frame)
+        if self._hovered is not None:
+            p.resetTransform()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            # Un trait clair bordé de sombre se voit sur toutes les couleurs.
+            for color, width in ((style.INK, 5), (style.TEXT, 2)):
+                p.strokePath(self._paths[self._hovered], style.pen(color, width))
 
     def _draw_halo(self) -> None:
         self._halo.fill(Qt.GlobalColor.transparent)

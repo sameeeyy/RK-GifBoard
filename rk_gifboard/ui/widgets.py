@@ -8,6 +8,8 @@ from ..lighting.palettes import Palette
 from ..media.animation import Color
 from . import style
 
+LABEL_WIDTH = 72  # colonne des libellés, commune aux groupes de réglages posés l'un sous l'autre
+
 
 class Switch(QCheckBox):
     """Case à cocher dessinée comme un interrupteur, à droite de son texte."""

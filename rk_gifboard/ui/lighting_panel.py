@@ -1,6 +1,7 @@
 """Page « Éclairage »."""
 
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
@@ -13,24 +14,29 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSlider,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import messages
 from ..lighting.effects import EFFECTS
+from ..lighting.layout import ZONES
 from ..lighting.palettes import PALETTES
-from ..lighting.settings import LightSettings, Phase, render
+from ..lighting.settings import PAINTED, LightSettings, Phase, render
 from ..lighting.store import LightingStore, Look, clean_name, default_look
 from ..media.animation import Color
 from .cards import plain_tooltip
 from .color_picker import ColorPicker
 from .keyboard_view import KeyboardView
-from .widgets import ColorButton, PaletteButton, Switch, TickBox, small_button
+from .paint_tools import PaintTools
+from .widgets import LABEL_WIDTH, ColorButton, PaletteButton, Switch, TickBox, small_button
 
 _PREVIEW_MS = 40  # même rythme que le clavier
 _SAVE_MS = 500
 _MAX_COLORS = 4
+_UNDO_STEPS = 50
+_BLACK: Color = (0, 0, 0)
 _DIRECTIONS = (
     ("left", "←", "Vers la gauche"),
     ("right", "→", "Vers la droite"),
@@ -59,6 +65,8 @@ class LightingPanel(QWidget):
         self._confirm = confirm
         self.state = store.load()
         self._selected = 0  # pastille que le sélecteur modifie
+        self._steps: deque[tuple[Color, ...]] = deque(maxlen=_UNDO_STEPS)  # dessins d'avant chaque geste
+        self._before: tuple[Color, ...] | None = None  # dessin au début du geste en cours
         self._preset = next((n for n, preset in self.state.presets.items() if preset == self.settings()), "")
 
         self._saver = QTimer(self, singleShot=True, interval=_SAVE_MS)
@@ -83,10 +91,17 @@ class LightingPanel(QWidget):
         header.addWidget(self.switch)
 
         self.view = KeyboardView()
+        self.view.pressed.connect(self._stroke)
+        self.view.entered.connect(self._stroke)
+        self.view.released.connect(self._end_stroke)
+        self.tools = PaintTools()
+        self.tools.zone_wanted.connect(self._paint_zone)
+        self.tools.undo_wanted.connect(self._undo)
 
         effects = QHBoxLayout()
         effects.setSpacing(8)
-        self.effect_buttons = self._choices(effects, ((e.id, e.name, "") for e in EFFECTS.values()), self._set_effect)
+        names = [*((effect.id, effect.name, "") for effect in EFFECTS.values()), (PAINTED, "Mes touches", "")]
+        self.effect_buttons = self._choices(effects, names, self._set_effect)
         for button in self.effect_buttons.values():
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
@@ -153,22 +168,28 @@ class LightingPanel(QWidget):
         self.restore_box.setChecked(self.state.restore)
         self.restore_box.toggled.connect(self._set_restore)
 
-        options = QGridLayout()
-        options.setHorizontalSpacing(12)
-        options.setVerticalSpacing(8)
-        options.setColumnStretch(1, 1)
-        rows = (
+        self.ambience = QWidget()
+        ambience = self._rows(
             (QLabel("Couleurs", objectName="muted"), colors),
             (QLabel("Palettes", objectName="muted"), palettes),
             (self.direction_label, directions),
             (QLabel("Vitesse", objectName="muted"), speed),
+        )
+        ambience.setContentsMargins(0, 0, 0, 0)
+        self.ambience.setLayout(ambience)
+        # L'une ou l'autre à la même place : le clavier dessiné ne bouge pas.
+        self.choices = QStackedWidget()
+        self.choices.addWidget(self.ambience)
+        self.choices.addWidget(self.tools)
+        common = self._rows(
             (QLabel("Luminosité", objectName="muted"), brightness),
             (QLabel("Préréglages", objectName="muted"), presets),
         )
-        for row, (label, box) in enumerate(rows):
-            options.addWidget(label, row, 0)
-            options.addLayout(box, row, 1)
-        options.addWidget(self.restore_box, len(rows), 1)
+        common.addWidget(self.restore_box, common.rowCount(), 1)
+        options = QVBoxLayout()
+        options.setSpacing(8)
+        options.addWidget(self.choices)
+        options.addLayout(common)
 
         lower = QHBoxLayout()
         lower.setSpacing(28)
@@ -182,6 +203,17 @@ class LightingPanel(QWidget):
         page.addWidget(self.view, 1)
         page.addLayout(effects)
         page.addLayout(lower)
+
+    def _rows(self, *rows: tuple[QLabel, QHBoxLayout]) -> QGridLayout:
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(8)
+        grid.setColumnMinimumWidth(0, LABEL_WIDTH)
+        grid.setColumnStretch(1, 1)
+        for row, (label, box) in enumerate(rows):
+            grid.addWidget(label, row, 0)
+            grid.addLayout(box, row, 1)
+        return grid
 
     def _choices(self, line: QHBoxLayout, choices, choose: Callable[[str], None]) -> dict[str, QPushButton]:
         """Boutons dont un seul est choisi, à la souris ou avec les flèches."""
@@ -224,43 +256,59 @@ class LightingPanel(QWidget):
 
     def _load(self) -> None:
         """Met la page et la vitesse des animations en accord avec les réglages."""
-        settings, effect = self.settings(), EFFECTS[self.settings().effect]
-        self.state.looks[effect.id] = Look(settings.colors, settings.direction)
+        settings = self.settings()
         self._phase.set_speed(settings.speed)
-        self.effect_buttons[effect.id].setChecked(True)
+        self.effect_buttons[settings.effect].setChecked(True)
+        self.view.set_interactive(settings.still)
+        self.choices.setCurrentWidget(self.tools if settings.still else self.ambience)
+        if settings.still:
+            self.state.painting = settings.keys
+        else:
+            self._load_ambience(settings)
+        self._select(min(self._selected, len(settings.colors) - 1))
+        self.brightness.setValue(settings.brightness)
+        # Écrit ici : au minimum, un curseur neuf ne signale aucun changement.
+        self.brightness_label.setText(f"{settings.brightness} %")
+        self._show_preset()
+
+    def _load_ambience(self, settings: LightSettings) -> None:
+        """Les réglages qui ne servent pas à « Mes touches »."""
+        effect = EFFECTS[settings.effect]
+        self.state.looks[effect.id] = Look(settings.colors, settings.direction)
         for i, button in enumerate(self.color_buttons):
             button.setVisible(i < len(settings.colors))
             if i < len(settings.colors):
                 button.set_color(settings.colors[i])
         self.add_button.setEnabled(len(settings.colors) < _MAX_COLORS)
         self.remove_button.setEnabled(len(settings.colors) > 1)
-        self._select(min(self._selected, len(settings.colors) - 1))
         self.reset_button.setEnabled(settings.colors != effect.colors)
         self.direction_buttons[settings.direction].setChecked(True)
         for widget in (self.direction_label, *self.direction_buttons.values()):
             widget.setEnabled(effect.uses_direction)
         self.speed.setValue(settings.speed)
-        self.brightness.setValue(settings.brightness)
-        # Écrits ici : au minimum, un curseur neuf ne signale aucun changement.
         self.speed_label.setText(f"{settings.speed} %")
-        self.brightness_label.setText(f"{settings.brightness} %")
-        self._show_preset()
 
     def _set_effect(self, name: str) -> None:
         look = self.state.looks.get(name) or default_look(name)
-        self._change(effect=name, colors=look.colors, direction=look.direction)
+        keys = self.state.painting if name == PAINTED else ()
+        self._change(effect=name, colors=look.colors, direction=look.direction, keys=keys)
         self._select(0)
 
     def _select(self, index: int) -> None:
         self._selected = index
         self.color_buttons[index].setChecked(True)
-        self.picker.set_color(self.settings().colors[index])
+        settings = self.settings()
+        self.picker.set_color(self.state.brush if settings.still else settings.colors[index])
 
     def _replace_colors(self, colors: tuple[Color, ...]) -> None:
         self._change(colors=colors)
         self._select(0)
 
     def _edit_color(self, color: Color) -> None:
+        if self.settings().still:
+            self.state.brush = color
+            self._saver.start()
+            return
         colors = self.settings().colors
         self._change(colors=(*colors[: self._selected], color, *colors[self._selected + 1 :]))
 
@@ -295,6 +343,41 @@ class LightingPanel(QWidget):
         self.state.tray_explained = True
         self._save()
 
+    # --- Mes touches ---
+
+    def _paint(self, keys: Iterable[int]) -> None:
+        color = _BLACK if self.tools.erasing else self.state.brush
+        painting = list(self.state.painting)
+        for key in keys:
+            painting[key] = color
+        self._change(keys=tuple(painting))
+
+    def _stroke(self, key: int) -> None:
+        if self._before is None:
+            self._before = self.state.painting
+        self._paint((key,))
+
+    def _end_stroke(self) -> None:
+        before, self._before = self._before, None
+        if before is not None:
+            self._add_step(before)
+
+    def _add_step(self, before: tuple[Color, ...]) -> None:
+        if before != self.state.painting:
+            self._steps.append(before)
+            self.tools.set_can_undo(True)
+
+    def _paint_zone(self, zone: str) -> None:
+        self._end_stroke()  # la souris peut être encore enfoncée
+        before = self.state.painting
+        self._paint(ZONES[zone][1])
+        self._add_step(before)
+
+    def _undo(self) -> None:
+        self._end_stroke()
+        self._change(keys=self._steps.pop())
+        self.tools.set_can_undo(bool(self._steps))
+
     # --- Préréglages ---
 
     def _fill_presets(self) -> None:
@@ -310,8 +393,11 @@ class LightingPanel(QWidget):
         self.delete_button.setEnabled(exact)
 
     def _apply_preset(self, index: int) -> None:
+        self._end_stroke()
+        before = self.state.painting
         self._preset = self.presets.itemText(index)
         self._apply(self.state.presets[self._preset])
+        self._add_step(before)
         self._select(0)
         self._show_preset()
 
