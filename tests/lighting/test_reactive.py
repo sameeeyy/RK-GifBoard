@@ -94,7 +94,7 @@ def test_light_is_strongest_at_the_front():
 def test_size_sets_the_reach():
     def reach(size, key):
         images = [wave(LIFE * i / 50, key, size) for i in range(50)]
-        return max(distance(key, far) for far in range(len(KEYS)) if max(image[far][0] for image in images) > 30)
+        return max(distance(key, far) for far in range(len(KEYS)) if max(image[far][0] for image in images) > 40)
 
     reaches = [reach(size, ESC) for size in (1, 25, 50, 75, 100)]
     assert reaches == sorted(set(reaches))

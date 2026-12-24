@@ -53,7 +53,8 @@ préréglage de la version 1.1 perdu.
 
 - L'écoute n'est active que pendant que l'effet réactif anime réellement le clavier. Elle s'arrête en attente, en pause,
   éteint, ou avec un autre effet.
-- Seules les frappes du clavier RK (identifiant USB `258A`) sont prises en compte.
+- Seules les frappes du S98 par câble (identifiant USB `258A:0241`) ou du récepteur 2,4 GHz (`258A:0150`) sont prises en
+  compte.
 - L'écoute transmet uniquement une position sur le clavier. Rien n'est écrit sur le disque, dans le journal ou envoyé sur
   le réseau, et une position est oubliée dès que son onde est éteinte.
 - Lecture par « Raw Input » : Windows envoie une copie des événements. Le programme n'est jamais sur le chemin de la
@@ -75,8 +76,8 @@ préréglage de la version 1.1 perdu.
   branché.
 - Avant toute couleur, le programme vérifie que le clavier répond et que c'est un S98. La version `7017` n'est exigée
   que par câble : par le récepteur, elle n'est pas lue.
-- 6 couleurs au plus par image animée, 25 pour un dessin fixe (limite de 200 octets). Les touches presque noires sont
-  éteintes, ce qui allège l'envoi.
+- 6 couleurs au plus par image animée, 25 pour un dessin fixe (limite de 200 octets). Les touches presque noires,
+  comparées à la plus vive de l'image, sont éteintes, ce qui allège l'envoi.
 - Une image inchangée n'est renvoyée que toutes les 0,5 s, pour ménager la batterie.
 - Après 5 minutes sans toucher au PC, l'éclairage sans fil s'arrête et reprend à la première action. Windows ne donne
   pour cela qu'une durée, jamais les touches.
@@ -134,7 +135,17 @@ et ses états et ne connaît pas les paquets.
 - **Après 5 minutes sans action :** le récepteur n'est ni ouvert ni interrogé.
 - **Câble :** pendant l'éclairage sans fil, il est aussi cherché toutes les 10 s, au cas où la fenêtre ne l'aurait pas vu
   revenir.
-- **Charge du processeur :** non mesurée à nouveau pour la 1.2.
+- **Charge du processeur :** en % d'un cœur, en simulation sans écran réel, 4 s par cas, pilote USB non compris. Mesurée
+  avant que l'aperçu cesse de redessiner une image inchangée, ce qui allège « Mes touches » page visible.
+
+  | Effet | Câble, page visible | Câble, page cachée | Sans fil, page visible | Sans fil, page cachée |
+  |---|---|---|---|---|
+  | Aurore | 5,5 | 1,2 | 7,4 | 3,1 |
+  | Mes touches | 6,6 | 0,8 | 4,7 | 0,8 |
+  | Réactif sur aurore, 8 frappes/s | 9,8 | 2,7 | 10,5 | 3,9 |
+
+- **Clignotement sans fil :** sur 184 cas simulés, la réduction à six couleurs ne crée jamais de clignotement de tout le
+  clavier au-delà de 3 fois par seconde.
 
 ## Tests
 

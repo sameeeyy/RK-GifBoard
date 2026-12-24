@@ -21,7 +21,7 @@ LIGHTING = {
     "rk_running": "Le logiciel RK est ouvert. Fermez-le et l'animation démarrera.",
     "unknown_version": "Version du clavier jamais essayée : l'animation est refusée.",
     "wireless_only": "Clavier vu en sans fil seulement. Branchez le câble USB.",
-    "absent": "Clavier non trouvé. Branchez le S98 avec son câble USB.",
+    "absent": "Clavier non trouvé. Branchez le câble USB ou le récepteur 2,4 GHz.",
     "unsupported": "L'appareil branché n'est pas pris en charge.",
     "open": "Clavier inaccessible : débranché, ou pris par un autre programme.",
     "paused": "En pause pendant un envoi au clavier.",

@@ -125,7 +125,7 @@ def main(simulation: bool = False, file: str | None = None) -> int:
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
     app.setStyleSheet(style.SHEET)
-    # Pour le choix d'une couleur, qui serait en anglais.
+    # Pour les boîtes de Qt (couleurs de l'éditeur et des thèmes) et le menu des zones de texte, sinon en anglais.
     french = QTranslator(app)
     if french.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(french)

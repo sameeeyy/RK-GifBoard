@@ -22,7 +22,8 @@ LIFE = 1.0  # durée d'une onde, dans l'unité de `Phase` : la même pour toutes
 _NEAR, _FAR = 0.22, 4.0  # chemin parcouru par l'onde aux tailles 1 et 100
 _CLOSE = 0.3  # la lumière d'une onde baisse à cette distance de la touche frappée
 # Lumière gardée au loin par une onde blanche sur fond noir. Plus forte, une frappe régulière ferait battre tout le
-# clavier à son rythme, et clignoter une à une trop de touches. Une couleur qui tranche moins sur le fond en garde davantage, jusqu'à 2,5 fois plus.
+# clavier à son rythme, et clignoter une à une trop de touches. Une couleur qui tranche moins sur le fond en garde
+# davantage, jusqu'à 2,5 fois plus.
 _AFAR, _LEAST_CONTRAST = 0.11, 0.4
 _CREST, _TRAIL = 0.45, 0.2  # largeur du front, et part de sa lumière que garde la traîne
 # Dernier recours, quand beaucoup de touches sont frappées ensemble. Un clignotement compte à partir de 0,2 fois la
