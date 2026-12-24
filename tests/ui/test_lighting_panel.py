@@ -707,6 +707,34 @@ def test_waves_and_ground_brightness_are_separate(bench, panel):
     assert bench.open().settings() == settings
 
 
+def test_reactive_starts_with_the_current_brightness_everywhere(bench, panel):
+    panel.brightness.setValue(20)
+    panel.effect_buttons[REACTIVE].click()
+    assert (panel.settings().brightness, panel.settings().ground_brightness) == (20, 20)
+
+
+def test_waves_brightness_stays_out_of_the_other_effects(bench, panel):
+    panel.brightness.setValue(20)
+    bench.reactive("Aurore")
+    panel.brightness.setValue(100)
+    panel.effect_buttons["aurora"].click()
+    assert panel.settings().brightness == 20
+    panel.save_pending()
+    panel = bench.open()
+    panel.effect_buttons[REACTIVE].click()
+    assert (panel.settings().brightness, panel.settings().ground_brightness) == (100, 20)
+    panel.effect_buttons[PAINTED].click()
+    assert panel.settings().brightness == 20
+
+
+def test_both_brightness_sliders_have_the_same_width(bench, panel):
+    panel.resize(806, 640)
+    panel.show()
+    bench.reactive("Aurore")
+    panel.layout().activate()
+    bench.qtbot.waitUntil(lambda: abs(panel.brightness.width() - panel.ground_brightness.width()) <= 2)
+
+
 def test_ground_brightness_shows_only_when_it_is_useful(bench, panel):
     panel.show()
     assert not panel.ground_brightness.isVisible() and not panel.waves_name.isVisible()

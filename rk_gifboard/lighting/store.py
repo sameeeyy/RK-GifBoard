@@ -34,7 +34,8 @@ class Look:
     # Ne servent qu'à l'effet réactif
     size: int = _SIZE
     ground: str = NO_GROUND  # ou « keys », ou une ambiance
-    ground_brightness: int = _GROUND_BRIGHTNESS
+    brightness: int | None = None  # celle des ondes ; None : pas encore choisie, comme la suivante
+    ground_brightness: int | None = None
 
 
 def default_look(effect: str) -> Look:
@@ -54,6 +55,7 @@ class LightingState:
     looks: dict[str, Look] = field(default_factory=dict)  # par effet, seulement ceux déjà utilisés
     recent: tuple[Color, ...] = ()  # couleurs choisies, la plus récente d'abord
     painting: tuple[Color, ...] = _UNPAINTED  # le dessin de « Mes touches », même quand un autre effet est choisi
+    brightness: int = LightSettings.brightness  # commune à tous les effets, sauf au réactif qui a les siennes
     brush: Color = _BRUSH  # couleur que « Mes touches » pose sur les touches
 
     def remember(self, color: Color) -> None:
@@ -85,9 +87,11 @@ class LightingStore:
         looks = _looks(data.get("looks"))
         painting = _painting(data.get("painting"))
         first = looks.get("aurora") or default_look("aurora")
+        current = _settings(data.get("current"), painting)
+        current = current or LightSettings("aurora", first.colors, direction=first.direction)
         return LightingState(
-            current=_settings(data.get("current"), painting)
-            or LightSettings("aurora", first.colors, direction=first.direction),
+            current=current,
+            brightness=_brightness(data.get("brightness"), current.brightness),
             presets=_presets(data.get("presets")),
             restore=data.get("restore") is True,
             tray_explained=data.get("tray_explained") is True,
@@ -131,7 +135,9 @@ def _settings(data: object, painting: tuple[Color, ...] | None = None) -> LightS
             _size(data.get("size")),
             ground,
             # Avant ce réglage, le fond avait la luminosité des ondes.
-            _ground_brightness(data.get("ground_brightness", data["brightness"] if effect == REACTIVE else None)),
+            _brightness(data.get("ground_brightness", data["brightness"]), _GROUND_BRIGHTNESS)
+            if effect == REACTIVE
+            else _GROUND_BRIGHTNESS,
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -151,8 +157,8 @@ def _size(data: object) -> int:
     return data if type(data) is int and 1 <= data <= 100 else _SIZE
 
 
-def _ground_brightness(data: object) -> int:
-    return data if type(data) is int and 0 <= data <= 100 else _GROUND_BRIGHTNESS
+def _brightness(data: object, otherwise: int | None) -> int | None:
+    return data if type(data) is int and 0 <= data <= 100 else otherwise
 
 
 def _looks(data: object) -> dict[str, Look]:
@@ -172,7 +178,8 @@ def _looks(data: object) -> dict[str, Look]:
             checked.direction,
             _size(value.get("size")),
             ground,
-            _ground_brightness(value.get("ground_brightness")),
+            _brightness(value.get("brightness"), None),
+            _brightness(value.get("ground_brightness"), None),
         )
     return looks
 

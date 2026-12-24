@@ -4,7 +4,8 @@ from rk_gifboard.lighting import output
 from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.layout import KEYS
 from rk_gifboard.lighting.output import WiredOutput, WirelessOutput, open_output
-from rk_gifboard.lighting.settings import LightSettings, render
+from rk_gifboard.lighting.reactive import Hit
+from rk_gifboard.lighting.settings import REACTIVE, Layer, LightSettings, render
 from rk_gifboard.protocol.discovery import KNOWN_VERSION, PID_WIRED, PID_WIRELESS, DeviceInfo
 from rk_gifboard.protocol.packets import lighting_packet
 from rk_gifboard.protocol.transport import DeviceGone, LatestTransport
@@ -59,6 +60,37 @@ class Receiver:
 @pytest.fixture
 def receiver():
     return Receiver()
+
+
+def lit_keys(packets):
+    data = b"".join(packet[5 : 5 + (packet[4] & 15)] for packet in packets)
+    keys = set()
+    while data:
+        keys |= set(data[4 : 4 + data[3]])
+        data = data[4 + data[3] :]
+    return keys
+
+
+@pytest.mark.parametrize("ground", ["aurora", "plasma"])
+@pytest.mark.parametrize("dim", [3, 5, 10, 20])
+def test_a_strike_never_puts_out_a_dim_ground(receiver, ground, dim):
+    below = Layer(ground, EFFECTS[ground].colors, "right")
+    settings = LightSettings(REACTIVE, ((255, 255, 255),), brightness=100, ground=below, ground_brightness=dim)
+
+    def keys(hits):
+        image = {key.led: color for key, color in zip(KEYS, render(settings, 1.0, hits), strict=True)}
+        return {led for led, color in image.items() if any(color)}, lit_keys(live_packets(image, 6, settings.faint))
+
+    wanted, alone = keys(())
+    assert alone == wanted
+    _, struck = keys([Hit(40, 0.7, 0)])
+    assert struck >= alone
+
+
+def test_rain_still_leaves_its_dark_keys_out():
+    settings = LightSettings("rain", EFFECTS["rain"].colors, brightness=100)
+    image = {key.led: color for key, color in zip(KEYS, render(settings, 1.0), strict=True)}
+    assert len(lit_keys(live_packets(image, 6, settings.faint))) < 70
 
 
 @pytest.mark.parametrize("still", [False, True])
@@ -167,7 +199,7 @@ def test_an_unchanged_drawing_is_not_recomputed(receiver, monkeypatch):
     receiver.shown(FEW, still=False)
     receiver.shown(dict(FEW), still=False)
     receiver.shown(MANY)
-    assert [most for _, most in computed] == [25, 6, 6]
+    assert [most for _, most, _ in computed] == [25, 6, 6]
 
 
 # --- Le clavier est-il toujours là ? ---

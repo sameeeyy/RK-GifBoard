@@ -185,8 +185,9 @@ Thème sombre, français. Clavier absent ou sans fil : tout reste utilisable sau
 - `providers/` : recherche et téléchargement de GIF, sans dépendance à l'interface.
 - `themes/` : générateurs d'images (horloge décorative exclue : elle serait figée).
 - `library/` : projets et vignettes, dans le dossier de données de l'utilisateur.
-- `last-sent/` : la dernière animation envoyée avec succès, dans le même format. Rouverte au démarrage, sauf un GIF en
-  ligne, dont seule l'origine est gardée et qui n'est rechargé que sur un clic.
+- `last-sent/` : la dernière animation envoyée avec succès, dans le même format. Le fichier porte l'empreinte de l'envoi.
+  Rouverte au démarrage, sauf au-delà de 40 Mo ou pour un GIF en ligne, dont seule l'origine est gardée et qui n'est
+  rechargé que sur un clic.
 - `ui/` : fenêtres PySide6 ; l'envoi se fait hors du fil d'interface.
 
 `ui` et `media` ne connaissent pas les octets du protocole.

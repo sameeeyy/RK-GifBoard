@@ -133,7 +133,9 @@ et ses états et ne connaît pas les paquets.
   la couleur, chacune selon sa force. Le bord d'une onde s'élargit avec sa taille, sa montée et sa descente sont
   arrondies et elle dure 30 % de plus, pour que les touches s'allument et s'éteignent en plusieurs images.
 - **Luminosité du fond :** demandée après l'essai, séparée de celle des ondes et gardée dans les préréglages. Un fichier
-  plus ancien donne au fond la luminosité des ondes, comme avant.
+  plus ancien donne au fond la luminosité des ondes, comme avant. Les ondes ont aussi leur propre luminosité, distincte de
+  celle des autres effets. Sans câble, une onde vive n'éteint pas un fond faible.
+- **Départ d'une onde :** seule la touche frappée s'allume aussitôt ; les autres montent en 0,3 s à vitesse normale.
 - **Ouverture du récepteur :** 3 s au plus, abandonnée dès qu'un envoi, un arrêt ou un câble l'attend.
 - **Clavier toujours là :** la question `07` est posée sur le récepteur ouvert, toutes les 10 s, et la réponse lue entre
   deux images, sans interrompre la lumière.

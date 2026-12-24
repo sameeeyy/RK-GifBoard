@@ -174,10 +174,11 @@ class LightingPanel(QWidget):
         self.waves_name = QLabel("Ondes", objectName="muted")
         self.ground_name = QLabel("Fond", objectName="muted")
         brightness.setSpacing(8)
-        below.setSpacing(8)
         brightness.insertWidget(0, self.waves_name)
         brightness.addWidget(self.ground_name)
-        brightness.addLayout(below, 1)
+        for widget, stretch in ((self.ground_brightness, 1), (self.ground_brightness_label, 0)):
+            below.removeWidget(widget)
+            brightness.addWidget(widget, stretch)  # même largeur que le curseur des ondes
 
         self.presets = QComboBox(placeholderText="Choisir…", accessibleName="Préréglages")
         self.presets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -309,6 +310,8 @@ class LightingPanel(QWidget):
         self.choices.setCurrentWidget(self.tools if settings.still else self.ambience)
         # Un préréglage apporte son dessin et son fond : ils deviennent ceux de « Mes touches » et de l'ambiance.
         # Le fond affiché est donc toujours le leur, y compris dans un nouveau préréglage.
+        if not reactive:
+            self.state.brightness = settings.brightness
         if settings.keys:
             self.state.painting = settings.keys
         if not settings.still:
@@ -356,7 +359,12 @@ class LightingPanel(QWidget):
             self.state.looks[below.effect] = Look(below.colors, below.direction)
         ground = below.effect if below else NO_GROUND
         self.state.looks[REACTIVE] = Look(
-            settings.colors, settings.direction, settings.size, ground, settings.ground_brightness
+            settings.colors,
+            settings.direction,
+            settings.size,
+            ground,
+            settings.brightness,
+            settings.ground_brightness,
         )
         self.reactive.show_values(settings.size, ground)
 
@@ -368,12 +376,17 @@ class LightingPanel(QWidget):
         below = self._below(look.ground if name == REACTIVE else NO_GROUND)
         if name == PAINTED:
             below["keys"] = self.state.painting
+        brightness, ground_brightness = self.state.brightness, LightSettings.ground_brightness
+        if name == REACTIVE:  # la première fois, rien ne change de luminosité
+            ground_brightness = brightness if look.ground_brightness is None else look.ground_brightness
+            brightness = brightness if look.brightness is None else look.brightness
         self._change(
             effect=name,
             colors=look.colors,
             direction=look.direction,
             size=look.size,
-            ground_brightness=look.ground_brightness,
+            brightness=brightness,
+            ground_brightness=ground_brightness,
             **below,
         )
         self._select(0)

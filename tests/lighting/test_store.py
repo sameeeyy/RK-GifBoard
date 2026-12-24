@@ -93,7 +93,7 @@ LOOK = {"colors": [[1, 2, 3]], "direction": "left"}
 
 def test_file_written_without_looks(tmp_path):
     state = load(tmp_path, {"current": GOOD, "presets": {"a": GOOD}, "restore": True, "tray_explained": True})
-    assert state == LightingState(FIRE, {"a": FIRE}, restore=True, tray_explained=True, looks={})
+    assert state == LightingState(FIRE, {"a": FIRE}, restore=True, tray_explained=True, looks={}, brightness=34)
 
 
 @pytest.mark.parametrize(
@@ -203,6 +203,7 @@ def test_a_1_1_file_loads_unchanged(tmp_path):
         restore=True,
         tray_explained=True,
         looks={"fire": Look(FIRE.colors, "up"), "waves": Look(calm.colors, "left")},
+        brightness=34,
     )
     assert (state.painting, state.brush, state.current.keys) == (UNPAINTED, AMBER, ())
 

@@ -17,6 +17,11 @@ class UploadHistory:
         if isinstance(data, dict) and isinstance(data.get("count"), int) and data["count"] >= 0:
             self.count, self._last = data["count"], data.get("last")
 
+    @property
+    def last_id(self) -> str:
+        """Nom de fichier tiré de l'empreinte du dernier envoi ; vide s'il n'y en a pas."""
+        return self._last[:32] if isinstance(self._last, str) and self._last.isalnum() else ""
+
     def is_last(self, digest: str) -> bool:
         return digest == self._last
 

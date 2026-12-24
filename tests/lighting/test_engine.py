@@ -78,7 +78,7 @@ class Receiver:
     def closed(self):
         return self.closes > 0
 
-    def show(self, colors, still):
+    def show(self, colors, still, faint=255):
         assert not self.closed, "envoi après la fermeture"
         self.bench.on_send(self)
         with self.bench.changed:
@@ -1011,7 +1011,7 @@ def test_an_abandoned_first_image_is_not_announced(wireless):
 
     def abandoning(output):
         if output.wireless:
-            output.show = lambda colors, still: show(output, colors, still) and not wireless.interrupted()
+            output.show = lambda colors, still, faint: show(output, colors, still, faint) and not wireless.interrupted()
         return output
 
     wireless.engine.start(WAVES)
@@ -1057,7 +1057,7 @@ def test_wireless_rhythm(monkeypatch, packets, period):
     now, begun = [1000.0], []
 
     class Paced(Receiver):
-        def show(self, colors, still):
+        def show(self, colors, still, faint=255):
             begun.append(now[0] - 1000)
             now[0] += packets * 0.013
             return True

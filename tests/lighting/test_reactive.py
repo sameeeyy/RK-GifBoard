@@ -154,6 +154,17 @@ def test_an_old_wave_fades_before_it_is_dropped():
     assert max(image[ESC]) < 40
 
 
+@pytest.mark.parametrize("size, first, later", [(1, 5, 25), (50, 5, 48), (100, 5, 60)])
+def test_only_the_struck_key_lights_suddenly(size, first, later):
+    """Images à 25/s, vitesse normale, celle d'avant la frappe comprise."""
+    images = [DARK] + [wave(i * 0.04 * 0.707, size=size) for i in range(60)]
+    jumps = [
+        max(abs(after[key][0] - before[key][0]) for key in range(len(KEYS)) if key != G)
+        for before, after in pairwise(images)
+    ]
+    assert jumps[0] <= first and max(jumps) <= later
+
+
 # --- Le fond ---
 
 

@@ -54,7 +54,7 @@ from .upload_controller import UploadController
 log = logging.getLogger(__name__)
 
 _SESSION_END_S = 2.0
-_LAST = "dernier"  # seul fichier du dossier du dernier envoi
+_LAST_AT_ONCE = 40_000_000  # octets : au-delà, le dernier envoi n'est rouvert que sur un clic
 
 _DONE = {
     "done": "Envoyé. L'animation est sur votre clavier.",
@@ -171,7 +171,7 @@ class MainWindow(QMainWindow):
         self._keeper.error.connect(self._on_keep_error)
         self._importer.error.connect(self._on_media_error)
         self._last_keeper = LatestTask(self, must_finish=True)
-        self._last_keeper.done.connect(lambda _: self.last_button.setEnabled(True))
+        self._last_keeper.done.connect(self._refresh_last)
         self._last_keeper.error.connect(self._on_last_not_kept)
         self._recaller = LatestTask(self)
         self._recaller.done.connect(self._on_recalled)
@@ -198,9 +198,12 @@ class MainWindow(QMainWindow):
         self._device_timer.timeout.connect(self.refresh_device)
         self._device_timer.start()
         self.refresh_device()
-        if self.last_sent.has(_LAST):
-            self.last_button.setEnabled(True)
-            self._recaller.submit(lambda: self.last_sent.load(_LAST))
+        self._refresh_last()
+        if self.last_button.isEnabled():
+            if self.last_sent.size(self.history.last_id) <= _LAST_AT_ONCE:
+                self._load_last()
+            else:
+                self.file_label.setText("Cliquez sur « Dernier envoi » pour revoir la dernière animation envoyée")
         # Après la recherche du logiciel RK, pour ne pas écrire en même temps que lui.
         if self.lighting_panel.state.restore:
             self.lighting_panel.set_on(True)
@@ -414,7 +417,27 @@ class MainWindow(QMainWindow):
     def _recall(self) -> None:
         self._starting, self._recalling = False, True
         self._say("Ouverture…")
-        self._recaller.submit(lambda: self.last_sent.load(_LAST))
+        self._load_last()
+
+    def _load_last(self) -> None:
+        last = self.history.last_id
+        self._recaller.submit(lambda: self.last_sent.load(last))
+
+    def _refresh_last(self, _=None) -> None:
+        """Le fichier porte l'empreinte de l'envoi : celui d'un envoi plus ancien n'est jamais montré à sa place."""
+        last = self.history.last_id
+        self.last_button.setEnabled(bool(last) and self.last_sent.has(last))
+
+    def _keep_last(self) -> None:
+        animation, edit = self._sent_source
+        last = self.history.last_id
+        self.last_button.setEnabled(False)
+
+        def keep() -> None:
+            self.last_sent.save(animation.name, animation, edit, last)
+            self.last_sent.forget_others(last)
+
+        self._last_keeper.submit(keep)
 
     def _on_recalled(self, result: tuple[Animation, Edit]) -> None:
         animation, edit = result
@@ -452,6 +475,8 @@ class MainWindow(QMainWindow):
 
     def _on_last_not_kept(self, error: Exception) -> None:
         log.warning("Dernier envoi non gardé (%s)", type(error).__name__)
+        self._refresh_last()
+        self._say("Envoyé, mais « Dernier envoi » n'a pas pu garder cette animation. Vérifiez l'espace libre.", "bad")
 
     def _keep(self) -> None:
         # Avant la question : un second lancement peut ouvrir un autre fichier entre-temps.
@@ -652,7 +677,9 @@ class MainWindow(QMainWindow):
         self.refresh_device()
         if self._blocked_reason():
             return
+        # Tout avant les questions : un second lancement peut ouvrir un autre fichier entre-temps.
         clip, selection = self.clip, self._selection
+        source = self.animation, self.editor.edit()
         if selection.status == "unknown_version" and not self._confirm(
             "Version inconnue",
             f"Ce clavier a la version {selection.device.version:04X}, jamais essayée avec RK GifBoard. "
@@ -667,7 +694,7 @@ class MainWindow(QMainWindow):
             return
         if self.controller.start(clip.images, clip.delay_ms, selection.device):
             self._sent_digest = clip.digest
-            self._sent_source = self.animation, self.editor.edit()
+            self._sent_source = source
             self._sending_since = time.monotonic()
             self.summary_label.setText("Envoi en cours. Laissez le câble branché.")
             self.reason_label.setText("La molette du clavier ne répond pas pendant l'envoi.")
@@ -706,9 +733,8 @@ class MainWindow(QMainWindow):
                 self.history.record(self._sent_digest)
             except OSError:
                 log.warning("Compteur d'envois non enregistré", exc_info=True)
-            self._recalled_digest = None
-            animation, edit = self._sent_source
-            self._last_keeper.submit(lambda: self.last_sent.save(animation.name, animation, edit, _LAST))
+            self._recalled = self._recalled_digest = None
+            self._keep_last()
         self._say(_DONE[result], "good" if result != "cancelled" else "")
         self._tell_without_window(_DONE[result], failed=False)
         self._after_send()

@@ -313,7 +313,8 @@ class LightingEngine:
             self._look_for_cable()
         colors = render(settings, self._phase.now(), self._ripples.current())
         try:
-            shown = self._output.show({key.led: color for key, color in zip(KEYS, colors, strict=True)}, settings.still)
+            image = {key.led: color for key, color in zip(KEYS, colors, strict=True)}
+            shown = self._output.show(image, settings.still, settings.faint)
         except DeviceGone as error:
             self._close_output()
             self._retry_later(_refusal(error))

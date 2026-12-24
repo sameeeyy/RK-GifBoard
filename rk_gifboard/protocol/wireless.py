@@ -113,15 +113,15 @@ def _average(colors: list[Color], counts: Mapping[Color, int], least: int) -> Co
     return tuple(round(value * gain) for value in mean)
 
 
-def reduce_colors(colors: Mapping[int, Color], max_colors: int) -> dict[int, Color]:
+def reduce_colors(colors: Mapping[int, Color], max_colors: int, faint: int = 255) -> dict[int, Color]:
     """Ramène les touches allumées à `max_colors` couleurs au plus. Les touches éteintes ne changent pas.
 
     Les couleurs de départ sont les plus éloignées les unes des autres, puis chacune devient la moyenne des
-    couleurs les plus proches d'elle. Le résultat ne dépend pas de l'ordre des touches.
+    couleurs les plus proches d'elle. Le résultat ne dépend pas de l'ordre des touches. `faint` : voir `live_packets`.
     """
     if max_colors < 1:
         raise ValueError(f"il faut au moins une couleur : {max_colors}")
-    least = _least_lit(colors.values())
+    least = min(_least_lit(colors.values()), faint)
     counts = Counter(color for color in colors.values() if max(color) >= least)
     if len(counts) <= max_colors:
         return dict(colors)
@@ -152,17 +152,21 @@ def reduce_colors(colors: Mapping[int, Color], max_colors: int) -> dict[int, Col
     return {led: merged.get(color, color) for led, color in colors.items()}
 
 
-def live_packets(colors: Mapping[int, Color], max_colors: int) -> list[bytes]:
-    """Paquets d'une image : couleurs (rouge, vert, bleu) par numéro de LED. Les LED absentes sont éteintes."""
+def live_packets(colors: Mapping[int, Color], max_colors: int, faint: int = 255) -> list[bytes]:
+    """Paquets d'une image : couleurs (rouge, vert, bleu) par numéro de LED. Les LED absentes sont éteintes.
+
+    Une touche presque noire à côté de la plus vive est éteinte, sauf si elle atteint `faint` : une onde vive ne doit
+    pas éteindre un fond faible.
+    """
     for led, color in colors.items():
         if not 0 <= led < LED_COUNT:
             raise ValueError(f"numéro de LED hors limites : {led}")
         if len(color) != 3 or not all(isinstance(value, int) and 0 <= value <= 255 for value in color):
             raise ValueError(f"couleur incorrecte : {color!r}")
-    least = _least_lit(colors.values())
+    least = min(_least_lit(colors.values()), max(1, faint))
     lit = {led: tuple(color) for led, color in sorted(colors.items()) if max(color) >= least}
     # Chaque couleur coûte 4 octets et chaque touche 1 : au-delà de 100 touches, la place limite les couleurs.
-    lit = reduce_colors(lit, min(max_colors, (_MAX_DATA - len(lit)) // 4))
+    lit = reduce_colors(lit, min(max_colors, (_MAX_DATA - len(lit)) // 4), least)
     if not lit:
         return [_report(CMD_LIVE, 1, 0, 0x23, bytes(3))]  # tout éteindre, comme le logiciel RK
 

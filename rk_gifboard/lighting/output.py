@@ -23,8 +23,9 @@ _SILENCES = 3  # questions sans réponse avant de croire le clavier absent
 class LightOutput(Protocol):
     wireless: bool
 
-    def show(self, colors: Mapping[int, Color], still: bool) -> bool:
+    def show(self, colors: Mapping[int, Color], still: bool, faint: int = 255) -> bool:
         """Montre une image : couleurs par numéro de LED. `still` : dessin fixe, qui peut prendre plus de temps.
+        `faint` : valeur à partir de laquelle une touche faible doit rester allumée.
 
         Faux si l'image a été abandonnée parce que quelqu'un attend le clavier.
         """
@@ -43,7 +44,7 @@ class WiredOutput:
     def __init__(self, transport: Transport):
         self._transport = transport
 
-    def show(self, colors: Mapping[int, Color], still: bool) -> bool:
+    def show(self, colors: Mapping[int, Color], still: bool, faint: int = 255) -> bool:
         self._transport.send(lighting_packet(colors))
         return True
 
@@ -71,17 +72,17 @@ class WirelessOutput:
         self._clock = clock
         self._sleep = sleep
         self._interrupted = interrupted
-        self._image: tuple[Mapping[int, Color], bool] | None = None  # dernière image calculée
+        self._image: tuple[Mapping[int, Color], bool, int] | None = None  # dernière image calculée
         self._packets: list[bytes] = []  # ses paquets
         self._shown: list[bytes] = []  # paquets de la dernière image envoyée en entier
         self._shown_at = -math.inf
         self._ask_at = clock() + _ASK_S  # l'ouverture vient de poser la question
         self._unanswered = 0
 
-    def show(self, colors: Mapping[int, Color], still: bool) -> bool:
-        if (colors, still) != self._image:
-            self._image = (colors, still)
-            self._packets = live_packets(colors, _STILL_COLORS if still else _MOVING_COLORS)
+    def show(self, colors: Mapping[int, Color], still: bool, faint: int = 255) -> bool:
+        if (colors, still, faint) != self._image:
+            self._image = (colors, still, faint)
+            self._packets = live_packets(colors, _STILL_COLORS if still else _MOVING_COLORS, faint)
         # Deux images différentes peuvent donner les mêmes paquets.
         begin = self._clock()
         if self._packets != self._shown or begin - self._shown_at >= _REPEAT_S:

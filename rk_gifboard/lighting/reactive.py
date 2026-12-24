@@ -30,6 +30,7 @@ _CREST, _TRAIL = 0.7, 0.15  # largeur du front, et part de sa lumière que garde
 # s'allumer en plusieurs images.
 _EDGE, _WIDENING = 0.19, 0.14
 _ROUND = 1.5  # arrondit la montée et la descente de la lumière : ni départ brusque, ni pic pointu
+_DAWN = 0.17  # part de la durée de l'onde pendant laquelle elle se lève autour de la touche frappée
 _EASE = 1.25  # ralentissement de l'onde : 1, aucun
 # Dernier recours, quand beaucoup de touches sont frappées ensemble. Un clignotement compte à partir de 0,2 fois la
 # lumière d'un clavier tout blanc : les ondes n'en déplacent jamais autant, quel que soit le rythme.
@@ -110,14 +111,15 @@ def draw_waves(
         contrast = abs(_luminance(color) - ground_light)
         afar = _AFAR / max(contrast, _LEAST_CONTRAST)
         # Les plus anciennes faiblissent avant d'être chassées par une 17e frappe
+        dawn = smooth(age / _DAWN)
         strength = (1 - smooth(age)) * min(1.0, 2 * (1 - rank / MAX_HITS)) ** 2
         for key, (distance, close) in enumerate(_AROUND[hit.index]):
             passed = front - distance  # négatif devant l'onde
             if passed <= -edge or passed >= tail:
                 continue
             level = strength * (smooth(1 + passed / edge) ** _ROUND if passed < 0 else (1 - passed / tail) ** 1.5)
-            if key != hit.index:  # la touche frappée garde tout son éclat
-                level *= afar + (1 - afar) * min(close, front_close)
+            if key != hit.index:  # la touche frappée s'allume aussitôt et garde tout son éclat
+                level *= dawn * (afar + (1 - afar) * min(close, front_close))
                 if passed > 0:  # un front net, puis une traîne plus douce
                     level *= _TRAIL + (1 - _TRAIL) * smooth(1 - passed / _CREST) ** _ROUND
             # La plus forte donne la lumière, sans rien ajouter ; toutes donnent la couleur, chacune selon sa force.

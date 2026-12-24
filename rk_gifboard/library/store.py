@@ -1,5 +1,6 @@
 """Animations gardées sur le disque. Une animation = un fichier zip."""
 
+import contextlib
 import io
 import json
 import logging
@@ -51,7 +52,7 @@ class LibraryStore:
         self.skipped = 0
 
     def save(self, name: str, animation: Animation, edit: Edit, entry_id: str | None = None) -> str:
-        """Avec `entry_id`, remplace d'un coup l'animation déjà gardée sous ce numéro."""
+        """Avec `entry_id`, remplace l'animation déjà gardée sous ce numéro."""
         entry_id = entry_id or uuid.uuid4().hex
         project = {
             "version": _VERSION,
@@ -81,6 +82,20 @@ class LibraryStore:
 
     def has(self, entry_id: str) -> bool:
         return self._path(entry_id).is_file()
+
+    def size(self, entry_id: str) -> int:
+        """Octets sur le disque ; 0 si elle manque."""
+        try:
+            return self._path(entry_id).stat().st_size
+        except OSError:
+            return 0
+
+    def forget_others(self, entry_id: str) -> None:
+        """Efface tout le reste, sans passer par la corbeille. Ce qui résiste attendra la fois suivante."""
+        for path in self._root.glob("*"):
+            if path != self._path(entry_id):
+                with contextlib.suppress(OSError):
+                    path.unlink()
 
     def list(self) -> list[Entry]:
         entries = []

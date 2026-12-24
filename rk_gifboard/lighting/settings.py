@@ -13,6 +13,7 @@ from .layout import KEYS
 from .reactive import Hit, draw_waves
 
 PAINTED = "keys"  # « Mes touches » : une couleur fixe par touche, à côté des ambiances
+_FAINT = 12  # à pleine luminosité : plus bas, une touche compte comme éteinte
 REACTIVE = "reactive"  # « Réactif » : une onde par frappe, sur un fond
 
 
@@ -60,6 +61,12 @@ class LightSettings:
         if not isinstance(self.keys, tuple | list) or len(self.keys) != (len(KEYS) if painted else 0):
             raise ValueError("le dessin donne une couleur à chaque touche, et n'existe que s'il est montré")
         object.__setattr__(self, "keys", tuple(checked_color(color) for color in self.keys))
+
+    @property
+    def faint(self) -> int:
+        """Une touche dont une composante atteint cette valeur est voulue allumée, même faiblement."""
+        level = self.ground_brightness if self.ground else self.brightness
+        return max(1, _FAINT * level // 100)
 
     @property
     def still(self) -> bool:

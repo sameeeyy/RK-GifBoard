@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 import rk_gifboard
 from rk_gifboard import messages
 from rk_gifboard.history import UploadHistory
-from rk_gifboard.library.store import LibraryStore
+from rk_gifboard.library.store import LibraryError, LibraryStore
 from rk_gifboard.lighting.output import WiredOutput
 from rk_gifboard.lighting.settings import REACTIVE
 from rk_gifboard.lighting.store import LightingStore
@@ -559,6 +559,91 @@ def test_sending_the_recalled_upload_again_asks_first(bench):
     bench.answer = False
     bench.click()
     assert "dernière envoyée" in bench.questions[-1] and len(bench.opened) == 1
+
+
+def test_a_new_version_of_the_recalled_upload_is_sent_without_question(bench):
+    bench.load(shades(3))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    window = reopen(bench)
+    bench.qtbot.waitUntil(lambda: window.clip is not None)
+    for saturation in (20, 180):
+        window.editor.saturation.setValue(saturation)
+        bench.qtbot.waitUntil(lambda: not window._stale)
+        window.refresh_device()
+        bench.send()
+        bench.qtbot.waitUntil(lambda: recalled(bench))
+    assert bench.questions == [] and len(bench.opened) == 3
+
+
+def test_what_is_sent_is_what_is_kept_even_if_a_file_arrives_during_the_question(bench):
+    bench.selection = Selection("unknown_version", replace(S98, version=0x1234))
+    bench.load(animation("red", "blue"))
+
+    def confirm(title, text):
+        bench.window.open_animation(animation("green"))
+        return True
+
+    bench.window._confirm = confirm
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    window = reopen(bench)
+    bench.qtbot.waitUntil(lambda: window.animation is not None)
+    assert len(window.animation.frames) == 2
+
+
+def test_the_button_waits_for_the_end_of_the_save(bench, monkeypatch):
+    go = threading.Event()
+    save = LibraryStore.save
+
+    def slow(store, *args):
+        go.wait(5)
+        return save(store, *args)
+
+    monkeypatch.setattr(LibraryStore, "save", slow)
+    bench.load()
+    bench.send()
+    assert not bench.window.last_button.isEnabled()
+    go.set()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+
+
+def test_a_save_that_fails_is_told_and_the_older_upload_is_not_shown_instead(bench, monkeypatch):
+    bench.load(animation("red", "blue"))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+
+    def full(*args):
+        raise LibraryError("plein")
+
+    monkeypatch.setattr(LibraryStore, "save", full)
+    bench.load(animation("green"))
+    bench.qtbot.waitUntil(lambda: len(bench.window.clip.images) == 1)
+    bench.send()
+    bench.qtbot.waitUntil(lambda: "pas pu garder" in bench.window.message_label.text())
+    assert not bench.window.last_button.isEnabled()
+    window = reopen(bench)
+    assert window.animation is None and not window.last_button.isEnabled()
+
+
+def test_only_the_latest_upload_stays_on_the_disk(bench):
+    for color in ("red", "green"):
+        bench.load(animation(color))
+        bench.qtbot.waitUntil(lambda: not bench.window._stale)
+        bench.send()
+        bench.qtbot.waitUntil(lambda: recalled(bench))
+    assert len(list((bench.folder / "last-sent").iterdir())) == 1
+
+
+def test_a_very_large_upload_waits_for_a_click(bench, monkeypatch):
+    bench.load(animation("red", "blue"))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    monkeypatch.setattr(main_window, "_LAST_AT_ONCE", 10)
+    window = reopen(bench)
+    assert "Cliquez" in window.file_label.text() and not window._recaller._running
+    window.last_button.click()
+    bench.qtbot.waitUntil(lambda: window.animation is not None)
 
 
 def test_a_file_opened_at_once_wins_over_the_last_upload(bench, tmp_path):
