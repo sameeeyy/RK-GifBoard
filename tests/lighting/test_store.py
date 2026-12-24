@@ -4,11 +4,15 @@ import os
 import pytest
 
 from rk_gifboard.lighting.effects import EFFECTS
-from rk_gifboard.lighting.settings import LightSettings
+from rk_gifboard.lighting.settings import PAINTED, LightSettings
 from rk_gifboard.lighting.store import MAX_RECENT, LightingState, LightingStore, Look, clean_name, default_look
 
 FIRE = LightSettings("fire", ((255, 0, 0), (0, 0, 255)), 12, "up", 34)
 DEFAULT = LightSettings("aurora", EFFECTS["aurora"].colors)
+PAINTING = tuple((n, 0, 255 - n) for n in range(99))
+PAINTED_KEYS = LightSettings(PAINTED, ((255, 255, 255),), keys=PAINTING)
+UNPAINTED = ((0, 0, 0),) * 99
+AMBER = (255, 180, 84)
 GOOD = {"effect": "fire", "colors": [[255, 0, 0], [0, 0, 255]], "speed": 12, "direction": "up", "brightness": 34}
 
 
@@ -176,3 +180,58 @@ def test_save_in_an_impossible_folder_is_logged(tmp_path, caplog):
     (tmp_path / "file").write_text("")
     LightingStore(tmp_path / "file" / "lighting.json").save(LightingState(FIRE, {}, False, False))
     assert "éclairage" in caplog.text
+
+
+# Tel que l'écrivait la 1.1 : ni dessin, ni pinceau, ni couleurs récentes.
+FILE_1_1 = (
+    '{"current": {"effect": "fire", "colors": [[255, 0, 0], [0, 0, 255]], "speed": 12, "direction": "up", '
+    '"brightness": 34}, "presets": {"Soir": {"effect": "fire", "colors": [[255, 0, 0], [0, 0, 255]], '
+    '"speed": 12, "direction": "up", "brightness": 34}, "Calme": {"effect": "waves", "colors": [[1, 2, 3]], '
+    '"speed": 50, "direction": "left", "brightness": 80}}, "restore": true, "tray_explained": true, '
+    '"looks": {"fire": {"colors": [[255, 0, 0], [0, 0, 255]], "direction": "up"}, '
+    '"waves": {"colors": [[1, 2, 3]], "direction": "left"}}}'
+)
+
+
+def test_a_1_1_file_loads_unchanged(tmp_path):
+    calm = LightSettings("waves", ((1, 2, 3),), direction="left")
+    state = load(tmp_path, FILE_1_1)
+    assert state == LightingState(
+        FIRE,
+        {"Soir": FIRE, "Calme": calm},
+        restore=True,
+        tray_explained=True,
+        looks={"fire": Look(FIRE.colors, "up"), "waves": Look(calm.colors, "left")},
+    )
+    assert (state.painting, state.brush, state.current.keys) == (UNPAINTED, AMBER, ())
+
+
+def test_painted_preset_survives_a_reload(store):
+    state = LightingState(PAINTED_KEYS, {"Dessin": PAINTED_KEYS, "Feu": FIRE}, restore=False, tray_explained=False)
+    state.painting = PAINTING
+    state.brush = (1, 2, 3)
+    store.save(state)
+    assert store.load() == state
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [None, 3, "x", {}, [], [[0, 0, 0]] * 98, [[0, 0, 0]] * 100, [[0, 0, 0]] * 98 + [[0, 0, 256]]],
+    ids=["null", "nombre", "texte", "objet", "vide", "98", "100", "couleur"],
+)
+def test_damaged_painting_becomes_black_and_the_rest_is_kept(tmp_path, damaged):
+    drawing = GOOD | {"effect": PAINTED, "keys": damaged}
+    content = {"current": GOOD, "presets": {"a": GOOD, "b": drawing}, "painting": damaged, "brush": [1, 2, 3]}
+    state = load(tmp_path, content)
+    assert (state.painting, state.brush) == (UNPAINTED, (1, 2, 3))
+    assert (state.current, state.presets) == (FIRE, {"a": FIRE})
+
+
+@pytest.mark.parametrize("damaged", [None, 3, "x", [], [1, 2], [0, 0, 256]])
+def test_damaged_brush_takes_its_default(tmp_path, damaged):
+    state = load(tmp_path, {"current": GOOD, "painting": [list(c) for c in PAINTING], "brush": damaged})
+    assert (state.current, state.painting, state.brush) == (FIRE, PAINTING, AMBER)
+
+
+def test_default_look_of_painted_keys():
+    assert default_look(PAINTED) == Look(((255, 255, 255),), "right")

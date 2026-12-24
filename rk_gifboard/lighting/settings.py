@@ -9,6 +9,9 @@ from ..media.animation import Color
 from ..themes.base import dark
 from .effects import EFFECTS
 from .effects.base import PATHS
+from .layout import KEYS
+
+PAINTED = "keys"  # « Mes touches » : une couleur fixe par touche, à côté des ambiances
 
 
 @dataclass(frozen=True)
@@ -18,9 +21,10 @@ class LightSettings:
     speed: int = 50
     direction: str = "right"
     brightness: int = 80
+    keys: tuple[Color, ...] = ()  # le dessin, dans l'ordre de KEYS ; vide hors de « Mes touches »
 
     def __post_init__(self) -> None:
-        if self.effect not in EFFECTS:
+        if self.effect not in EFFECTS and self.effect != PAINTED:
             raise ValueError(f"effet inconnu : {self.effect}")
         if not isinstance(self.colors, tuple | list) or not 1 <= len(self.colors) <= 4:
             raise ValueError(f"il faut 1 à 4 couleurs : {self.colors!r}")
@@ -30,6 +34,14 @@ class LightSettings:
             raise ValueError(f"direction inconnue : {self.direction}")
         if not 0 <= self.brightness <= 100:
             raise ValueError(f"luminosité hors limites : {self.brightness}")
+        if not isinstance(self.keys, tuple | list) or len(self.keys) != (len(KEYS) if self.still else 0):
+            raise ValueError("le dessin donne une couleur à chaque touche, et les ambiances n'en ont pas")
+        object.__setattr__(self, "keys", tuple(checked_color(color) for color in self.keys))
+
+    @property
+    def still(self) -> bool:
+        """Image fixe : rien ne bouge avec le temps."""
+        return self.effect == PAINTED
 
 
 def checked_color(color: object) -> Color:
@@ -47,7 +59,10 @@ def _check_speed(speed: int) -> None:
 
 def render(settings: LightSettings, phase: float) -> list[Color]:
     """Une couleur par touche, dans l'ordre de KEYS."""
-    colors = EFFECTS[settings.effect].draw(phase, settings.colors, settings.direction)
+    if settings.still:
+        colors = settings.keys
+    else:
+        colors = EFFECTS[settings.effect].draw(phase, settings.colors, settings.direction)
     return [dark(color, settings.brightness / 100) for color in colors]
 
 

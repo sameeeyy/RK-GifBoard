@@ -9,12 +9,18 @@ from pathlib import Path
 
 from ..media.animation import Color
 from .effects import EFFECTS
-from .settings import LightSettings, checked_color
+from .layout import KEYS
+from .settings import PAINTED, LightSettings, checked_color
 
 log = logging.getLogger(__name__)
 
 _NAME_LENGTH = 40
 MAX_RECENT = 10
+_WHITE: Color = (255, 255, 255)
+_UNPAINTED: tuple[Color, ...] = ((0, 0, 0),) * len(KEYS)
+_BRUSH: Color = (255, 180, 84)
+# Champs des réglages nés après la 1.1 : absents d'un fichier, ils prennent leur valeur d'origine.
+_ADDED = {"keys": ()}
 
 
 @dataclass(frozen=True)
@@ -26,6 +32,8 @@ class Look:
 
 
 def default_look(effect: str) -> Look:
+    if effect == PAINTED:
+        return Look((_WHITE,), "right")  # ni couleurs ni direction ne servent au dessin
     return Look(EFFECTS[effect].colors, EFFECTS[effect].direction)
 
 
@@ -37,6 +45,8 @@ class LightingState:
     tray_explained: bool  # l'explication de l'icône a déjà été montrée
     looks: dict[str, Look] = field(default_factory=dict)  # par effet, seulement ceux déjà utilisés
     recent: tuple[Color, ...] = ()  # couleurs choisies, la plus récente d'abord
+    painting: tuple[Color, ...] = _UNPAINTED  # le dessin de « Mes touches », même quand un autre effet est choisi
+    brush: Color = _BRUSH  # couleur que « Mes touches » pose sur les touches
 
     def remember(self, color: Color) -> None:
         self.recent = _newest((color, *self.recent))
@@ -73,6 +83,8 @@ class LightingStore:
             tray_explained=data.get("tray_explained") is True,
             looks=looks,
             recent=_recent(data.get("recent")),
+            painting=_painting(data.get("painting")),
+            brush=_brush(data.get("brush")),
         )
 
     def save(self, state: LightingState) -> None:
@@ -89,6 +101,7 @@ class LightingStore:
 def _settings(data: object) -> LightSettings | None:
     """None si une valeur manque ou ne convient pas."""
     try:
+        data = _ADDED | data
         settings = LightSettings(**{name: data[name] for name in LightSettings.__dataclass_fields__})
     except (KeyError, TypeError, ValueError):
         return None
@@ -132,3 +145,18 @@ def _recent(data: object) -> tuple[Color, ...]:
         except ValueError:
             continue
     return _newest(colors)
+
+
+def _painting(data: object) -> tuple[Color, ...]:
+    """Tout noir s'il manque ou ne convient pas."""
+    try:
+        return LightSettings(PAINTED, (_WHITE,), keys=data).keys
+    except ValueError:
+        return _UNPAINTED
+
+
+def _brush(data: object) -> Color:
+    try:
+        return checked_color(data)
+    except ValueError:
+        return _BRUSH

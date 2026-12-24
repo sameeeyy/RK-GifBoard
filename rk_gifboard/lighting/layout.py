@@ -150,3 +150,22 @@ BOARD: tuple[float, float, float, float] = (
     max(key.x + key.width for key in KEYS),
     max(key.y + key.height for key in KEYS),
 )
+
+_INDEX = {key.led: index for index, key in enumerate(KEYS)}
+
+
+def _zone(name: str, leds: str) -> tuple[str, frozenset[int]]:
+    return name, frozenset(_INDEX[int(led)] for led in leds.split())
+
+
+# Zones qu'on colorie d'un clic : identifiant -> (nom, positions dans KEYS). Les numéros sont ceux des LED,
+# et les légendes (ZQSD) celles d'un clavier AZERTY.
+ZONES: dict[str, tuple[str, frozenset[int]]] = {
+    "all": ("Tout", frozenset(range(len(KEYS)))),
+    "letters": _zone("Lettres", "8 14 20 26 32 38 44 50 56 62 9 15 21 27 33 39 45 51 57 63 10 16 22 28 34 40"),
+    "zqsd": _zone("ZQSD", "14 9 15 21"),
+    "digits": _zone("Chiffres", "7 13 19 25 31 37 43 49 55 61"),
+    "f_row": _zone("Rangée F", "12 18 24 30 36 42 48 54 60 66 72 78"),
+    "arrows": _zone("Flèches", "88 83 89 95"),
+    "numpad": _zone("Pavé numérique", "91 97 103 109 92 98 104 110 93 99 105 94 100 106 101 107 112"),
+}
