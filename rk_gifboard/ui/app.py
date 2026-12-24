@@ -8,7 +8,7 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo, QTranslator
+from PySide6.QtCore import QLibraryInfo, Qt, QTranslator
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -21,6 +21,8 @@ from ..settings import KeyStore, Settings
 from . import style
 from .lighting_controller import LightingController
 from .main_window import MainWindow
+from .single_window import SingleWindow
+from .tray import Tray
 from .upload_controller import UploadController
 
 log = logging.getLogger(__name__)
@@ -57,7 +59,7 @@ def _slow_accept(n: int, report: bytes) -> list[bytes]:
     return accept(n, report)
 
 
-def create_window(simulation: bool) -> MainWindow:
+def create_window(simulation: bool, tray: Tray | None = None) -> MainWindow:
     settings = Settings(data_folder() / "settings.json", KeyStore())
     library = LibraryStore(data_folder() / "library")
     if simulation:
@@ -72,7 +74,7 @@ def create_window(simulation: bool) -> MainWindow:
         )
         history = UploadHistory(data_folder() / "simulation.json")
         lighting_store = LightingStore(data_folder() / "lighting-simulation.json")
-        window = MainWindow(controller, history, settings, library, lighting, lighting_store)
+        window = MainWindow(controller, history, settings, library, lighting, lighting_store, tray=tray)
         window.setWindowTitle("RK GifBoard (simulation, rien n'est envoyé)")
         return window
 
@@ -82,7 +84,8 @@ def create_window(simulation: bool) -> MainWindow:
     lighting = LightingController(find, HidTransport, rk_software_running)
     controller = UploadController(find, HidTransport, free_keyboard=lighting.release, give_back=lighting.resume)
     history = UploadHistory(data_folder() / "history.json")
-    return MainWindow(controller, history, settings, library, lighting, LightingStore(data_folder() / "lighting.json"))
+    lighting_store = LightingStore(data_folder() / "lighting.json")
+    return MainWindow(controller, history, settings, library, lighting, lighting_store, tray=tray)
 
 
 def _start_log() -> None:
@@ -96,10 +99,14 @@ def _start_log() -> None:
 
 
 def main(simulation: bool = False, file: str | None = None) -> int:
-    adopt_old_data()
-    _start_log()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("RK GifBoard")
+    # Avant tout le reste : un second lancement ne touche ni aux réglages ni au clavier.
+    single = SingleWindow("RK GifBoard simulation" if simulation else "RK GifBoard")
+    if not single.claim(file):
+        return 0
+    adopt_old_data()
+    _start_log()
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
     app.setStyleSheet(style.SHEET)
@@ -107,7 +114,14 @@ def main(simulation: bool = False, file: str | None = None) -> int:
     french = QTranslator(app)
     if french.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(french)
-    window = create_window(simulation)
+    window = create_window(simulation, Tray(app.windowIcon(), app))
+    # Cachée, la fenêtre laisse le programme ouvert. Seule une vraie fermeture le quitte.
+    app.setQuitOnLastWindowClosed(False)
+    window.closed.connect(single.close)
+    # Après closeEvent : quit() demande lui aussi à la fenêtre de se fermer.
+    window.closed.connect(app.quit, Qt.ConnectionType.QueuedConnection)
+    single.show_wanted.connect(window.open_again)
+    app.commitDataRequest.connect(window.end_session)
     window.resize(1140, 820)
     window.show()
     if file:

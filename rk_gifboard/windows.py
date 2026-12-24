@@ -1,4 +1,4 @@
-"""Petits appels à Windows : volume actuel et blocage de la mise en veille."""
+"""Petits appels à Windows : volume actuel, mise en veille, nom réservé et premier plan."""
 
 import ctypes
 import uuid
@@ -20,6 +20,12 @@ def keep_awake() -> Iterator[None]:
         yield
     finally:
         set_state(_ES_CONTINUOUS)
+
+
+def allow_foreground() -> None:
+    """Laisse un autre programme passer devant : Windows ne le permet qu'à celui que l'utilisateur vient de lancer."""
+    any_process = wintypes.DWORD(-1)
+    ctypes.windll.user32.AllowSetForegroundWindow(any_process)
 
 
 class SingleUse:

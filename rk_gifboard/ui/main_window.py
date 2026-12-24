@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -48,9 +48,12 @@ from .preview import DeckView, FilmStrip, Player
 from .settings_dialog import SettingsDialog
 from .tasks import LatestTask
 from .theme_panel import ThemePanel
+from .tray import Tray
 from .upload_controller import UploadController
 
 log = logging.getLogger(__name__)
+
+_SESSION_END_S = 2.0
 
 _DONE = {
     "done": "Envoyé. L'animation est sur votre clavier.",
@@ -91,6 +94,8 @@ def thumbnails(animation: Animation) -> list[Image.Image]:
 
 
 class MainWindow(QMainWindow):
+    closed = Signal()  # fermée pour de bon, et non cachée
+
     def __init__(
         self,
         controller: UploadController,
@@ -102,6 +107,7 @@ class MainWindow(QMainWindow):
         confirm: Callable[[str, str], bool] | None = None,
         ask_name: Callable[[str], str] | None = None,
         choose_color: Callable[[Color], Color | None] | None = None,
+        tray: Tray | None = None,  # None : fermer la fenêtre quitte toujours
     ):
         super().__init__()
         self.controller = controller
@@ -109,6 +115,7 @@ class MainWindow(QMainWindow):
         self.settings = settings
         self.library = library
         self.lighting = lighting
+        self.tray = tray
         self._confirm = confirm or self._ask
         self._ask_name = ask_name or partial(
             self._ask_text, "Garder dans la bibliothèque", "Nom de l'animation", "Garder"
@@ -128,7 +135,10 @@ class MainWindow(QMainWindow):
         self._rk_running = False
         self._sent_digest: str | None = None
         self._sending_since = 0.0
-        self._closing = False
+        self._asking = False  # question de fermeture affichée
+        self._quitting = False  # « Quitter » demandé : ne pas se cacher
+        self._closing = False  # fermeture décidée, peut-être en attente de la fin d'un envoi
+        self._ended = False  # tout est arrêté
         self._lighting_message = False  # message arrivé pendant que la page Éclairage est affichée
 
         self.setWindowTitle("RK GifBoard")
@@ -160,6 +170,13 @@ class MainWindow(QMainWindow):
         self.lighting_panel.switched.connect(self._on_light_switched)
         self.lighting_panel.changed.connect(lighting.update)
         lighting.state_changed.connect(self.lighting_panel.set_state)
+        if tray:
+            tray.open_wanted.connect(self.show_front)
+            tray.switch_wanted.connect(self._switch_light)
+            tray.quit_wanted.connect(self.quit)
+            # Après la page, dont l'interrupteur fait foi.
+            self.lighting_panel.switched.connect(self._show_light_in_tray)
+            lighting.state_changed.connect(self._show_light_in_tray)
         self._device_timer = QTimer(self, interval=2000)
         self._device_timer.timeout.connect(self.refresh_device)
         self._device_timer.start()
@@ -363,10 +380,11 @@ class MainWindow(QMainWindow):
         self.editor.load(animation, edit)
 
     def _keep(self) -> None:
-        name = self._ask_name(self.animation.name).strip()
+        # Avant la question : un second lancement peut ouvrir un autre fichier entre-temps.
+        animation, edit = self.animation, self.editor.edit()
+        name = self._ask_name(animation.name).strip()
         if name:
             self.keep_button.setEnabled(False)
-            animation, edit = self.animation, self.editor.edit()
             self._keeper.submit(lambda: (self.library.save(name, animation, edit), name))
 
     def _on_kept(self, result: tuple[str, str]) -> None:
@@ -625,6 +643,13 @@ class MainWindow(QMainWindow):
         else:
             self.lighting.stop()
 
+    def _switch_light(self) -> None:
+        if not self._closing:
+            self.lighting_panel.set_on(not self.lighting_panel.is_on())
+
+    def _show_light_in_tray(self) -> None:
+        self.tray.set_on(self.lighting_panel.is_on())
+
     def _ask_color(self, color: Color) -> Color | None:
         chosen = QColorDialog.getColor(QColor(*color), self, "Choisir une couleur")
         return (chosen.red(), chosen.green(), chosen.blue()) if chosen.isValid() else None
@@ -647,20 +672,91 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is yes
 
-    def closeEvent(self, event):
-        if not self.controller.busy:
-            self.gif_panel.stop()
-            self.lighting.close()
-            event.accept()
+    # --- Fermeture ---
+
+    def show_front(self) -> None:
+        """Rouvre la fenêtre cachée ou réduite, et la met devant les autres."""
+        if self._ended:
             return
-        event.ignore()
-        if not self._closing and self._confirm(
-            "Envoi en cours", "Un envoi est en cours. L'annuler proprement, puis fermer RK GifBoard ?"
-        ):
-            self._closing = True
-            # Avant d'annuler : l'envoi rendra le clavier à un moteur déjà arrêté.
-            self.lighting.close()
-            self.lighting_panel.switch.setEnabled(False)
-            self._cancel()
-            if not self.controller.busy:  # l'envoi s'est terminé pendant la question
-                self.close()
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def open_again(self, file: str = "") -> None:
+        """Demandé par un second lancement du programme."""
+        self.show_front()
+        if file and not self._closing:
+            self.open_file(Path(file))
+
+    def quit(self) -> None:
+        """Ferme pour de bon, même éclairage allumé."""
+        if self._asking or self._closing:
+            self.show_front()  # la question ou l'annulation est déjà là
+            return
+        if self.controller.busy:
+            self.show_front()  # la question ne doit pas apparaître seule
+        self._quitting = True
+        self.close()
+        self._quitting = False
+
+    def end_session(self) -> None:
+        """Windows s'arrête : ni question, ni attente de plus de 2 secondes environ."""
+        self._closing = True
+        self.lighting.close()
+        self.controller.cancel()
+        if not self.controller.wait(_SESSION_END_S):
+            log.warning("Arrêt de Windows avant la fin de l'annulation de l'envoi")
+        self._finish()
+        self.close()  # sans effet si la question est affichée : closeEvent acceptera en revenant
+
+    def closeEvent(self, event):
+        if self._stays_in_tray():
+            event.ignore()
+            self.hide()
+            if not self.lighting_panel.state.tray_explained:
+                self.tray.explain()
+                self.lighting_panel.remember_tray_explained()
+        elif self._ended or not self.controller.busy or self._cancelled_on_request():
+            self._finish()
+            event.accept()
+        else:
+            event.ignore()
+
+    def _stays_in_tray(self) -> bool:
+        leaving = self._quitting or self._closing
+        return not leaving and self.lighting_panel.is_on() and self.tray is not None and self.tray.available()
+
+    def _cancelled_on_request(self) -> bool:
+        """Pose la question. Vrai si la fenêtre peut se fermer tout de suite, sinon `_after_send` s'en charge."""
+        if self._closing:
+            return False
+        self._asking = True
+        try:
+            agreed = self._confirm(
+                "Envoi en cours", "Un envoi est en cours. L'annuler proprement, puis fermer RK GifBoard ?"
+            )
+        finally:
+            self._asking = False
+        if self._ended:  # Windows s'est arrêté pendant la question
+            return True
+        if not agreed:
+            return False
+        self._closing = True
+        # Avant d'annuler : l'envoi rendra le clavier à un moteur déjà arrêté.
+        self.lighting.close()
+        self.lighting_panel.switch.setEnabled(False)
+        self._cancel()
+        return not self.controller.busy  # il a pu se terminer pendant la question
+
+    def _finish(self) -> None:
+        """Ne laisse ni fil du moteur, ni icône."""
+        if self._ended:
+            return
+        self._ended = self._closing = True
+        self.gif_panel.stop()
+        self.lighting.close()
+        self.lighting_panel.save_pending()
+        if self.tray:
+            self.tray.remove()
+        self.closed.emit()

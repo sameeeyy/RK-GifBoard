@@ -52,6 +52,7 @@ class UploadController(QObject):
         self._free_keyboard = free_keyboard
         self._give_back = give_back
         self._cancel = threading.Event()
+        self._thread: threading.Thread | None = None
         self.busy = False
 
     def start(self, images: tuple[Image.Image, ...], delay_ms: int, device: DeviceInfo) -> bool:
@@ -75,13 +76,20 @@ class UploadController(QObject):
     def cancel(self) -> None:
         self._cancel.set()
 
+    def wait(self, timeout_s: float) -> bool:
+        """Attend la fin de l'envoi en cours. Faux si elle n'est pas arrivée à temps."""
+        if self._thread:
+            self._thread.join(timeout_s)
+        return not self.busy
+
     def _launch(self, work: Callable[[], str]) -> bool:
         if self.busy:
             return False
         self.busy = True
         self._cancel.clear()
         # Pas un fil « daemon » : une fermeture brutale ne doit pas couper un envoi sans annulation propre.
-        threading.Thread(target=self._run, args=(work,), name="envoi").start()
+        self._thread = threading.Thread(target=self._run, args=(work,), name="envoi")
+        self._thread.start()
         return True
 
     def _run(self, work: Callable[[], str]) -> None:

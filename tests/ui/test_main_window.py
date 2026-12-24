@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+from PySide6.QtCore import QMimeData, QObject, QPointF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDropEvent
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 import rk_gifboard
 from rk_gifboard.history import UploadHistory
@@ -33,8 +34,31 @@ class NoKeys:
         return None
 
 
+class FakeTray(QObject):
+    """Zone de notification simulée : les tests ne dépendent pas de celle de Windows."""
+
+    open_wanted, switch_wanted, quit_wanted = Signal(), Signal(), Signal()
+
+    def __init__(self, usable=True):
+        super().__init__()
+        self.usable, self.on, self.explained, self.removed = usable, False, 0, False
+
+    def available(self):
+        return self.usable and not self.removed
+
+    def set_on(self, on):
+        self.on = on
+
+    def explain(self):
+        self.explained += 1
+
+    def remove(self):
+        self.removed = True
+
+
 class Bench:
-    def __init__(self, qtbot, tmp_path):
+    def __init__(self, qtbot, tmp_path, tray=None):
+        self.tray, self.closed = tray, 0
         self.qtbot, self.selection, self.rk = qtbot, Selection("ready", S98), False
         self.transport, self.opened, self.answer, self.questions = FakeTransport(), [], True, []
         self.name = ""
@@ -64,7 +88,9 @@ class Bench:
             confirm=self.confirm,
             ask_name=lambda suggested: self.name or suggested,
             choose_color=lambda color: self.color,
+            tray=self.tray,
         )
+        self.window.closed.connect(self.on_closed)
         self.qtbot.addWidget(self.window)
         self.window.show()
 
@@ -86,6 +112,19 @@ class Bench:
         self.window.show_page("lighting")
         self.window.lighting_panel.switch.click()
         self.qtbot.waitUntil(lambda: self.lit)
+
+    def on_closed(self):
+        self.closed += 1
+
+    def gone(self):
+        """Fermée pour de bon : ni moteur, ni icône, ni envoi."""
+        return (
+            not self.window.isVisible()
+            and self.closed == 1
+            and not light_thread()
+            and (self.tray is None or self.tray.removed)
+            and not self.window.controller.busy
+        )
 
     def confirm(self, title, text):
         self.questions.append(text)
@@ -127,6 +166,13 @@ class Bench:
 @pytest.fixture
 def bench(qtbot, tmp_path):
     bench = Bench(qtbot, tmp_path)
+    yield bench
+    bench.lighting.close()
+
+
+@pytest.fixture
+def tray_bench(qtbot, tmp_path):
+    bench = Bench(qtbot, tmp_path, FakeTray())
     yield bench
     bench.lighting.close()
 
@@ -662,3 +708,284 @@ def test_closing_during_an_upload_never_turns_the_light_back_on(bench):
     assert bench.transport.sent[-1][8] == 0x80 and bench.transport.closed
     assert not bench.window.lighting_panel.is_on()
     assert len(bench.lights) == 1 and bench.lights[0].closed and not light_thread()
+
+
+# --- Arrière-plan et fermeture ---
+
+
+def upload_at(bench, n=20):
+    """Un envoi arrêté au milieu, jusqu'à `release.set()`."""
+    reached, release = bench.pause_at(n)
+    bench.load()
+    bench.window.send()
+    assert reached.wait(5)
+    return release
+
+
+def test_close_hides_while_the_light_is_on(tray_bench):
+    bench, tray = tray_bench, tray_bench.tray
+    bench.turn_on()
+    bench.window.close()
+    assert not bench.window.isVisible() and bench.closed == 0 and bench.questions == []
+    assert light_thread() and not tray.removed and tray.explained == 1
+    count = bench.lights[-1].count
+    bench.qtbot.waitUntil(lambda: bench.lights[-1].count > count)  # l'animation continue
+    assert not bench.window.lighting_panel._preview.isActive()
+
+    tray.open_wanted.emit()
+    assert bench.window.isVisible() and bench.window.lighting_panel._preview.isActive()
+    bench.window.close()
+    assert not bench.window.isVisible() and tray.explained == 1
+    assert bench.light_store.load().tray_explained
+
+
+def test_explanation_is_not_repeated_at_the_next_launch(tray_bench):
+    state = tray_bench.light_store.load()
+    state.tray_explained = True
+    tray_bench.light_store.save(state)
+    tray_bench.window.close()
+    tray_bench.tray = FakeTray()
+    tray_bench.open_window()
+    tray_bench.turn_on()
+    tray_bench.window.close()
+    assert not tray_bench.window.isVisible() and light_thread() and tray_bench.tray.explained == 0
+
+
+@pytest.mark.parametrize("reason", ["absent", "rk"])
+def test_close_hides_while_the_light_waits(tray_bench, reason):
+    bench, panel = tray_bench, tray_bench.window.lighting_panel
+    if reason == "rk":
+        bench.rk = True
+        bench.window.refresh_device()
+    else:
+        bench.selection = Selection("absent", None)
+    panel.set_on(True)
+    bench.qtbot.waitUntil(lambda: panel.status.text() != "")
+    bench.window.close()
+    assert not bench.window.isVisible() and bench.closed == 0 and light_thread()
+    # La recherche du clavier et du logiciel RK continue sans la fenêtre.
+    assert bench.window._device_timer.isActive()
+    bench.rk, bench.selection = False, Selection("ready", S98)
+    bench.window.refresh_device()
+    if reason == "rk":
+        bench.qtbot.waitUntil(lambda: bench.lit)
+
+
+def test_close_quits_when_the_light_is_off(tray_bench):
+    tray_bench.window.close()
+    assert tray_bench.gone() and tray_bench.questions == [] and tray_bench.tray.explained == 0
+
+
+def test_close_quits_without_a_notification_area(tray_bench):
+    tray_bench.tray.usable = False
+    tray_bench.turn_on()
+    tray_bench.window.close()
+    assert tray_bench.gone() and tray_bench.tray.explained == 0
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_tray_quit_stops_the_engine(tray_bench, hidden):
+    tray_bench.turn_on()
+    if hidden:
+        tray_bench.window.close()
+    tray_bench.tray.quit_wanted.emit()
+    assert tray_bench.gone() and tray_bench.lights[-1].closed and tray_bench.questions == []
+
+
+def test_tray_switch_follows_the_light(tray_bench):
+    bench, tray = tray_bench, tray_bench.tray
+    tray.switch_wanted.emit()
+    bench.qtbot.waitUntil(lambda: bench.lit)
+    assert tray.on
+    bench.window.close()
+    tray.switch_wanted.emit()
+    assert not tray.on and bench.lights[-1].closed
+    # Éteint depuis l'icône : le programme reste là, et peut être rouvert.
+    assert bench.closed == 0 and not tray.removed and not bench.window.isVisible()
+    tray.open_wanted.emit()
+    assert bench.window.isVisible()
+
+
+def test_tray_follows_a_light_stopped_by_an_error(tray_bench):
+    tray_bench.turn_on()
+    tray_bench.lighting._engine._give_up()
+    tray_bench.qtbot.waitUntil(lambda: not tray_bench.tray.on)
+    assert not tray_bench.window.lighting_panel.is_on()
+
+
+def test_tray_shows_a_light_restored_at_launch(tray_bench):
+    tray_bench.window.lighting_panel.restore_box.setChecked(True)
+    tray_bench.window.close()
+    tray_bench.tray = FakeTray()
+    tray_bench.open_window()
+    assert tray_bench.tray.on
+
+
+def test_opening_restores_a_minimised_window(tray_bench):
+    tray_bench.window.showMinimized()
+    tray_bench.tray.open_wanted.emit()
+    assert tray_bench.window.isVisible() and not tray_bench.window.isMinimized()
+
+
+def test_upload_goes_on_while_hidden(tray_bench):
+    bench = tray_bench
+    bench.turn_on()
+    release = upload_at(bench)
+    bench.window.close()
+    assert not bench.window.isVisible() and bench.questions == []
+    with bench.qtbot.waitSignal(bench.window.controller.finished) as signal:
+        release.set()
+    assert signal.args == ["done"] and bench.history.count == 1
+    bench.qtbot.waitUntil(lambda: bench.lit)
+    assert not bench.window.isVisible() and bench.closed == 0
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_quit_during_upload_asks_first(tray_bench, hidden):
+    bench = tray_bench
+    bench.turn_on()
+    release = upload_at(bench)
+    if hidden:
+        bench.window.close()
+    bench.answer = False
+    bench.tray.quit_wanted.emit()
+    assert len(bench.questions) == 1 and bench.closed == 0
+    assert bench.window.isVisible() and light_thread() and bench.window.controller.busy
+    bench.window.close()  # « Quitter » refusé est oublié : la croix cache de nouveau
+    assert not bench.window.isVisible() and len(bench.questions) == 1
+    bench.answer = True
+    bench.tray.quit_wanted.emit()
+    assert len(bench.questions) == 2 and bench.window.isVisible() and not light_thread()
+    bench.qtbot.waitUntil(lambda: not bench.window.lighting_panel.is_on())
+    # Annulation en cours : plus de question, plus d'éclairage, et la croix ne cache rien.
+    bench.tray.quit_wanted.emit()
+    bench.tray.switch_wanted.emit()
+    bench.window.close()
+    assert len(bench.questions) == 2 and bench.window.isVisible() and not bench.window.lighting_panel.is_on()
+    release.set()
+    bench.qtbot.waitUntil(bench.gone)
+    assert bench.transport.sent[-1][8] == 0x80 and bench.transport.closed
+
+
+def test_quit_while_the_question_is_shown_does_not_ask_again(tray_bench):
+    bench = tray_bench
+    release = upload_at(bench)
+
+    def confirm(title, text):
+        bench.questions.append(text)
+        bench.tray.quit_wanted.emit()
+        return False
+
+    bench.window._confirm = confirm
+    bench.window.close()
+    assert len(bench.questions) == 1 and bench.window.isVisible() and bench.closed == 0
+    release.set()
+    bench.qtbot.waitUntil(lambda: bench.history.count == 1)
+
+
+@pytest.mark.parametrize("answer", ["Oui", "Non"])
+def test_upload_ending_while_the_real_question_is_shown(bench, answer):
+    release = upload_at(bench)
+    window = bench.window
+    window._confirm = window._ask
+    asked = []
+
+    def reply():
+        box = QApplication.activeModalWidget()
+        if not isinstance(box, QMessageBox):
+            return
+        if not asked:
+            asked.append(box.text())
+            release.set()
+        elif window._sent_digest is None:  # la fin de l'envoi a été traitée derrière la question
+            next(button for button in box.buttons() if button.text() == answer).click()
+
+    timer = QTimer(interval=5)
+    timer.timeout.connect(reply)
+    timer.start()
+    window.close()
+    timer.stop()
+    assert len(asked) == 1 and bench.history.count == 1
+    assert window.isVisible() == (answer == "Non")
+    assert bench.gone() == (answer == "Oui")
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_windows_shutdown_is_not_blocked(tray_bench, hidden):
+    tray_bench.turn_on()
+    if hidden:
+        tray_bench.window.close()
+    tray_bench.window.end_session()
+    assert tray_bench.gone() and tray_bench.questions == []
+    assert tray_bench.window.close()  # Qt ferme encore les fenêtres après : accepté
+
+
+def test_windows_shutdown_cancels_the_upload_cleanly(tray_bench):
+    bench = tray_bench
+    bench.turn_on()
+    release = upload_at(bench)
+    # L'envoi reprend une fois l'annulation demandée, pendant que l'interface attend.
+    cancel = bench.window.controller.cancel
+    bench.window.controller.cancel = lambda: (cancel(), release.set())
+    bench.window.end_session()
+    assert bench.gone() and bench.questions == []
+    assert bench.transport.sent[-1][8] == 0x80 and bench.transport.closed
+
+
+def test_windows_shutdown_does_not_wait_for_a_stuck_upload(tray_bench, monkeypatch):
+    bench = tray_bench
+    monkeypatch.setattr("rk_gifboard.ui.main_window._SESSION_END_S", 0.05)
+    release = upload_at(bench)
+    bench.window.end_session()
+    assert not bench.window.isVisible() and bench.closed == 1 and bench.questions == []
+    with bench.qtbot.waitSignal(bench.window.controller.finished) as signal:
+        release.set()
+    assert signal.args == ["cancelled"] and bench.gone()
+
+
+def test_windows_shutdown_while_the_question_is_shown(tray_bench):
+    bench = tray_bench
+    release = upload_at(bench)
+
+    def confirm(title, text):
+        release.set()
+        bench.window.end_session()
+        return False  # Qt ferme la question sans réponse
+
+    bench.window._confirm = confirm
+    bench.window.close()
+    assert bench.gone()
+
+
+def test_file_from_a_second_launch_opens_in_the_hidden_window(tray_bench, tmp_path):
+    bench = tray_bench
+    Image.new("RGB", (400, 400), (0, 255, 0)).save(tmp_path / "vert.png")
+    bench.turn_on()
+    bench.window.close()
+    bench.window.open_again(str(tmp_path / "vert.png"))
+    assert bench.window.isVisible()
+    bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
+    assert bench.window.animation.name.startswith("vert") and bench.opened == []
+
+
+def test_second_launch_without_a_file_keeps_the_current_animation(tray_bench):
+    tray_bench.load()
+    before = tray_bench.window.clip
+    tray_bench.window.open_again("")
+    assert tray_bench.window.clip is before and tray_bench.window.message_label.text() == ""
+
+
+def test_a_file_arriving_during_the_name_question_is_not_kept_instead(bench):
+    bench.load(animation("red"))
+    kept = bench.window.animation
+
+    def ask(suggested):
+        bench.window.open_animation(replace(animation("green"), name="autre"))
+        return "Mon rouge"
+
+    saved = []
+    bench.window._ask_name = ask
+    bench.window.library.save = lambda name, animation, edit: saved.append((name, animation))
+    bench.window.keep_button.click()
+    bench.qtbot.waitUntil(lambda: saved != [])
+    assert saved == [("Mon rouge", kept)]

@@ -339,6 +339,14 @@ class LightingPanel(QWidget):
         self._saver.stop()
         self._store.save(self.state)
 
+    def save_pending(self) -> None:
+        if self._saver.isActive():
+            self._save()
+
+    def remember_tray_explained(self) -> None:
+        self.state.tray_explained = True
+        self._save()
+
     # --- Préréglages ---
 
     def _fill_presets(self) -> None:
@@ -407,10 +415,9 @@ class LightingPanel(QWidget):
         self._preview.start()
 
     def hideEvent(self, event):
-        # Aussi reçu quand la fenêtre est réduite ou fermée.
+        # Aussi reçu quand la fenêtre est réduite, cachée ou fermée.
         self._preview.stop()
-        if self._saver.isActive():
-            self._save()
+        self.save_pending()
 
 
 def _small_button(text: str, name: str) -> QPushButton:
