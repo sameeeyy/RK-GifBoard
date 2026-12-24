@@ -1,10 +1,11 @@
 import json
 import os
+from dataclasses import replace
 
 import pytest
 
 from rk_gifboard.lighting.effects import EFFECTS
-from rk_gifboard.lighting.settings import PAINTED, LightSettings
+from rk_gifboard.lighting.settings import PAINTED, REACTIVE, Layer, LightSettings
 from rk_gifboard.lighting.store import MAX_RECENT, LightingState, LightingStore, Look, clean_name, default_look
 
 FIRE = LightSettings("fire", ((255, 0, 0), (0, 0, 255)), 12, "up", 34)
@@ -235,3 +236,60 @@ def test_damaged_brush_takes_its_default(tmp_path, damaged):
 
 def test_default_look_of_painted_keys():
     assert default_look(PAINTED) == Look(((255, 255, 255),), "right")
+
+
+DRAWN = Layer(PAINTED, ((255, 255, 255),), "right")
+AURORA = Layer("aurora", ((1, 2, 3),), "left")
+WAVE = LightSettings(REACTIVE, FIRE.colors, 12, "up", 34, size=7, ground=AURORA)
+
+
+def test_reactive_survives_a_reload(store):
+    drawn = LightSettings(REACTIVE, FIRE.colors, keys=PAINTING, ground=DRAWN)
+    state = LightingState(WAVE, {"Dessin": drawn, "Noir": LightSettings(REACTIVE, FIRE.colors)}, False, False)
+    state.looks = {REACTIVE: Look(FIRE.colors, "right", 7, "aurora"), "rain": Look(FIRE.colors, "up")}
+    store.save(state)
+    assert store.load() == state
+
+
+def saved_wave(**changes):
+    layer = {"effect": "aurora", "colors": [[1, 2, 3]], "direction": "left"}
+    return GOOD | {"effect": REACTIVE, "keys": [], "size": 7, "ground": layer} | changes
+
+
+@pytest.mark.parametrize("size", [None, "7", 7.5, True, 0, 101, [], float("nan")])
+def test_damaged_size_takes_its_default(tmp_path, size):
+    look = {"colors": [[1, 2, 3]], "direction": "left", "size": size, "ground": "aurora"}
+    state = load(tmp_path, {"current": saved_wave(size=size), "looks": {REACTIVE: look}})
+    assert state.current == replace(WAVE, size=50)
+    assert state.looks == {REACTIVE: Look(((1, 2, 3),), "left", 50, "aurora")}
+
+
+@pytest.mark.parametrize(
+    "ground", [3, "aurora", [], {}, {"effect": "disparu", "colors": [[1, 2, 3]], "direction": "up"}]
+)
+def test_damaged_ground_becomes_black(tmp_path, ground):
+    state = load(tmp_path, {"current": saved_wave(ground=ground, keys=[[0, 0, 0]] * 99)})
+    assert state.current == replace(WAVE, ground=None)
+
+
+@pytest.mark.parametrize("ground", [None, 3, "disparu", REACTIVE, [], {}])
+def test_damaged_ground_of_a_look_becomes_none(tmp_path, ground):
+    look = {"colors": [[1, 2, 3]], "direction": "left", "size": 7, "ground": ground}
+    assert load(tmp_path, {"looks": {REACTIVE: look}}).looks == {REACTIVE: Look(((1, 2, 3),), "left", 7, "none")}
+
+
+def test_damaged_drawing_under_the_waves_becomes_black(tmp_path):
+    drawn = {"effect": PAINTED, "colors": [[255, 255, 255]], "direction": "right"}
+    state = load(tmp_path, {"current": saved_wave(ground=drawn, keys=[1, 2])})
+    assert state.current == replace(WAVE, ground=DRAWN, keys=UNPAINTED)
+
+
+def test_damaged_new_fields_do_not_lose_an_ambience(tmp_path):
+    damaged = GOOD | {"keys": None, "size": "x", "ground": {"effect": 3}}
+    assert load(tmp_path, {"presets": {"a": damaged}}).presets == {"a": FIRE}
+
+
+def test_default_look_of_reactive():
+    look = default_look(REACTIVE)
+    assert LightSettings(REACTIVE, look.colors, direction=look.direction, size=look.size).ground is None
+    assert (look.size, look.ground) == (50, "none")

@@ -10,7 +10,8 @@ from pathlib import Path
 from ..media.animation import Color
 from .effects import EFFECTS
 from .layout import KEYS
-from .settings import PAINTED, LightSettings, checked_color
+from .reactive import COLORS
+from .settings import PAINTED, REACTIVE, Layer, LightSettings, checked_color
 
 log = logging.getLogger(__name__)
 
@@ -19,8 +20,8 @@ MAX_RECENT = 10
 _WHITE: Color = (255, 255, 255)
 _UNPAINTED: tuple[Color, ...] = ((0, 0, 0),) * len(KEYS)
 _BRUSH: Color = (255, 180, 84)
-# Champs des réglages nés après la 1.1 : absents d'un fichier, ils prennent leur valeur d'origine.
-_ADDED = {"keys": ()}
+_SIZE = LightSettings.size
+_NO_GROUND = "none"
 
 
 @dataclass(frozen=True)
@@ -29,11 +30,16 @@ class Look:
 
     colors: tuple[Color, ...]
     direction: str
+    # Ne servent qu'à l'effet réactif
+    size: int = _SIZE
+    ground: str = _NO_GROUND  # ou « keys », ou une ambiance
 
 
 def default_look(effect: str) -> Look:
     if effect == PAINTED:
         return Look((_WHITE,), "right")  # ni couleurs ni direction ne servent au dessin
+    if effect == REACTIVE:
+        return Look(COLORS, "right")  # la direction ne sert pas
     return Look(EFFECTS[effect].colors, EFFECTS[effect].direction)
 
 
@@ -99,14 +105,40 @@ class LightingStore:
 
 
 def _settings(data: object) -> LightSettings | None:
-    """None si une valeur manque ou ne convient pas."""
+    """None si une valeur manque ou ne convient pas. Les champs nés après la 1.1 prennent leur valeur d'origine."""
     try:
-        data = _ADDED | data
-        settings = LightSettings(**{name: data[name] for name in LightSettings.__dataclass_fields__})
+        effect = data["effect"]
+        ground = _layer(data.get("ground")) if effect == REACTIVE else None
+        if effect == PAINTED:
+            keys = data["keys"]
+        else:
+            keys = _painting(data.get("keys")) if ground and ground.effect == PAINTED else ()
+        settings = LightSettings(
+            effect,
+            data["colors"],
+            data["speed"],
+            data["direction"],
+            data["brightness"],
+            keys,
+            _size(data.get("size")),
+            ground,
+        )
     except (KeyError, TypeError, ValueError):
         return None
     # Le JSON peut aussi contenir 50.5 ou true, que les bornes laissent passer.
     return settings if type(settings.speed) is type(settings.brightness) is int else None
+
+
+def _layer(data: object) -> Layer | None:
+    """None, donc un fond noir, s'il manque ou ne convient pas."""
+    try:
+        return Layer(data["effect"], data["colors"], data["direction"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _size(data: object) -> int:
+    return data if type(data) is int and 1 <= data <= 100 else _SIZE
 
 
 def _looks(data: object) -> dict[str, Look]:
@@ -118,7 +150,10 @@ def _looks(data: object) -> dict[str, Look]:
             checked = LightSettings(effect, value["colors"], direction=value["direction"])
         except (KeyError, TypeError, ValueError):
             continue
-        looks[effect] = Look(checked.colors, checked.direction)
+        ground = value.get("ground")
+        if ground not in (PAINTED, *EFFECTS):
+            ground = _NO_GROUND
+        looks[effect] = Look(checked.colors, checked.direction, _size(value.get("size")), ground)
     return looks
 
 

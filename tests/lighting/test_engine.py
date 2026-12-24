@@ -8,7 +8,8 @@ import pytest
 from rk_gifboard.lighting import engine as engine_module
 from rk_gifboard.lighting.engine import LightingEngine
 from rk_gifboard.lighting.layout import KEYS
-from rk_gifboard.lighting.settings import LightSettings, Phase, render
+from rk_gifboard.lighting.reactive import Ripples
+from rk_gifboard.lighting.settings import REACTIVE, LightSettings, Phase, render
 from rk_gifboard.protocol.discovery import KNOWN_VERSION, PID_WIRED, DeviceInfo, Selection
 from rk_gifboard.protocol.packets import lighting_packet
 from rk_gifboard.protocol.transport import DeviceGone, LatestTransport
@@ -22,8 +23,8 @@ ON, OFF, PAUSED = ("on", ""), ("off", ""), ("paused", "")
 FAILED = ("off", "error")
 
 
-def packet(settings):
-    colors = render(settings, 0.0)
+def packet(settings, hits=()):
+    colors = render(settings, 0.0, hits)
     return lighting_packet({key.led: color for key, color in zip(KEYS, colors, strict=True)})
 
 
@@ -64,7 +65,9 @@ class Bench:
         self.on_send = lambda keyboard: None
         self.on_open = lambda: None
         self.listener = lambda state, reason: None
-        self.engine = LightingEngine(self.search, self.open, self.state, Phase(clock=lambda: 0.0), retry_s=0.02)
+        phase = Phase(clock=lambda: 0.0)
+        self.ripples = Ripples(phase)
+        self.engine = LightingEngine(self.search, self.open, self.state, phase, self.ripples, retry_s=0.02)
 
     def search(self):
         with self.changed:
@@ -185,6 +188,20 @@ def test_update_does_not_turn_the_light_on(bench):
     bench.engine.stop()
     bench.engine.update(BLACK)
     bench.never(lambda: len(bench.keyboards) > 1)
+
+
+def test_struck_key_reaches_the_keyboard_and_is_forgotten_at_the_stop(bench):
+    settings = LightSettings(REACTIVE, ((255, 0, 0),))
+    bench.engine.start(settings)
+    bench.until_images()
+    dark = packet(settings)
+    assert bench.keyboards[0].last == dark
+    bench.ripples.hit(40)
+    lit = packet(settings, bench.ripples.current())
+    assert lit != dark
+    bench.until(lambda: bench.keyboards[0].last == lit)
+    bench.engine.stop()
+    assert bench.ripples.current() == ()
 
 
 def test_waits_then_recovers_from_unplugging(bench):
@@ -459,8 +476,9 @@ def test_rhythm(monkeypatch, write_s, starts):
         now[0] += delay
 
     monkeypatch.setattr(engine_module, "time", SimpleNamespace(sleep=sleep))
+    phase = Phase(clock=lambda: 0.0)
     engine = LightingEngine(
-        lambda: READY, lambda device: Slow(), lambda *state: None, Phase(clock=lambda: 0.0), clock=lambda: now[0]
+        lambda: READY, lambda device: Slow(), lambda *state: None, phase, Ripples(phase), clock=lambda: now[0]
     )
     engine._settings, engine._wanted = WAVES, True
     for _ in range(20):

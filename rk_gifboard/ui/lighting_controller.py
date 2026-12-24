@@ -6,6 +6,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, Qt, Signal
 
 from ..lighting.engine import LightingEngine
+from ..lighting.reactive import Ripples
 from ..lighting.settings import LightSettings, Phase
 from ..protocol.discovery import DeviceInfo, Selection
 from ..protocol.transport import Transport
@@ -28,11 +29,12 @@ class LightingController(QObject):
     ):
         super().__init__(parent)
         self.phase = Phase()  # partagée avec l'aperçu
+        self.ripples = Ripples(self.phase)
         self._rk_software_running = rk_software_running
         self._state = ("off", "")  # dernière annonce reçue
         # En file d'attente : le moteur ne doit jamais attendre l'interface.
         self._announced.connect(self._on_announced, Qt.ConnectionType.QueuedConnection)
-        self._engine = LightingEngine(device_source, transport_factory, self._announced.emit, self.phase)
+        self._engine = LightingEngine(device_source, transport_factory, self._announced.emit, self.phase, self.ripples)
 
     def start(self, settings: LightSettings) -> None:
         self._engine.start(settings)

@@ -10,6 +10,7 @@ from ..protocol.discovery import DeviceInfo, Selection
 from ..protocol.packets import lighting_packet
 from ..protocol.transport import DeviceGone, Transport
 from .layout import KEYS
+from .reactive import Ripples
 from .settings import LightSettings, Phase, render
 
 log = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class LightingEngine:
         transport_factory: Callable[[DeviceInfo], Transport],
         on_state: Callable[[str, str], None],
         phase: Phase,
+        ripples: Ripples,
         clock: Callable[[], float] = time.monotonic,
         retry_s: float = 2.0,
     ):
@@ -47,6 +49,7 @@ class LightingEngine:
         self._transport_factory = transport_factory
         self._on_state = on_state
         self._phase = phase
+        self._ripples = ripples
         self._clock = clock
         self._retry_s = retry_s
 
@@ -224,7 +227,7 @@ class LightingEngine:
 
     def _send(self, settings: LightSettings) -> None:
         begin = self._clock()
-        colors = render(settings, self._phase.now())
+        colors = render(settings, self._phase.now(), self._ripples.current())
         report = lighting_packet({key.led: color for key, color in zip(KEYS, colors, strict=True)})
         try:
             self._transport.send(report)
@@ -254,6 +257,7 @@ class LightingEngine:
         self._report(off, force=True)
 
     def _close_transport(self) -> None:
+        self._ripples.clear()  # l'éclairage s'arrête : aucune touche ne reste en mémoire
         transport, self._transport = self._transport, None
         try:
             transport.close()
