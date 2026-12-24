@@ -131,7 +131,9 @@ personnalisé actuel, s'il existe, serait remplacé.
 - **Version inconnue du clavier :** éclairage refusé. Seul le firmware `7017` a été essayé.
 - **Arrêt :** l'application cesse d'envoyer et le clavier reprend son éclairage habituel.
 - **Confort visuel :** aucun effet ne fait clignoter tout le clavier plus de 3 fois par seconde, même au maximum.
-- **Charge :** viser moins de 5 % d'un cœur. L'aperçu ne se dessine pas quand il n'est pas visible.
+- **Charge :** viser moins de 5 % d'un cœur. L'aperçu ne se dessine pas quand il n'est pas visible. Mesurée en
+  simulation, 30 s par effet : 5,3 à 7,8 % d'un cœur page visible, 1,1 à 2,6 % fenêtre cachée. L'objectif est tenu en
+  arrière-plan et légèrement dépassé tant que la page est ouverte, ce qui est accepté.
 - L'éclairage n'empêche pas la mise en veille du PC.
 
 ## Sécurité
@@ -202,4 +204,8 @@ de `lighting.json`.
   ou réduite, pour qu'un échec ne passe pas inaperçu.
 - **Une seule fenêtre :** les noms réservés dans Windows sont propres à chaque utilisateur, pour que deux personnes
   connectées ne se gênent pas.
+- **Un seul programme par clavier :** au contraire, le nom qui réserve le clavier est commun à tous les utilisateurs
+  connectés. L'ancien nom est réservé aussi, pour exclure la version 1.0.0.
+- **Erreur imprévue :** l'éclairage s'éteint et la page dit pourquoi jusqu'au rallumage. Une bulle de l'icône le dit
+  quand la fenêtre est cachée ou réduite.
 - **Pluie :** elle tombe vers le bas au départ.
