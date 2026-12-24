@@ -2,8 +2,13 @@ import shutil
 import threading
 
 import pytest
+from PIL import Image
 
-from rk_gifboard.protocol.transport import LatestTransport
+from rk_gifboard import messages
+from rk_gifboard.media.animation import Animation, Frame
+from rk_gifboard.protocol import discovery, transport
+from rk_gifboard.protocol.packets import CMD_LIGHT
+from rk_gifboard.protocol.transport import FakeTransport, LatestTransport
 from rk_gifboard.ui import app
 
 
@@ -93,3 +98,71 @@ def test_simulated_light_never_reuses_a_keyboard(local, qtbot, monkeypatch):
     assert opened[0].closed
     window.close()
     assert opened[1].closed and "eclairage" not in [thread.name for thread in threading.enumerate()]
+
+
+S98 = discovery.DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
+
+
+class Real:
+    """Le vrai programme, dont seuls la recherche du clavier, son accès et celle du logiciel RK sont simulés."""
+
+    def __init__(self, qtbot, monkeypatch):
+        # Ce que les simulations remplacent est bien ce que le programme utilise.
+        assert app.list_devices is discovery.list_devices
+        assert app.HidTransport is transport.HidTransport
+        assert app.rk_software_running is discovery.rk_software_running
+        self.steps, self.keyboards, self.rk = [], [], False
+        monkeypatch.setattr(app, "list_devices", lambda: [S98])
+        monkeypatch.setattr(app, "HidTransport", self.open)
+        monkeypatch.setattr(app, "rk_software_running", lambda: self.rk)
+        self.window = app.create_window(simulation=False)
+        self.window._device_timer.stop()  # seuls l'envoi et l'éclairage chercheront le logiciel RK
+        qtbot.addWidget(self.window)
+
+    def open(self, device):
+        assert device == S98
+        number = len(self.keyboards)
+        keyboard = FakeTransport()
+        keyboard.close = lambda: self.steps.append(f"ferme {number}")
+        self.keyboards.append(keyboard)
+        self.steps.append(f"ouvre {number}")
+        return keyboard
+
+    def commands(self, number):
+        return {report[1] for report in self.keyboards[number].sent}
+
+
+@pytest.fixture
+def real(local, qtbot, monkeypatch):
+    real = Real(qtbot, monkeypatch)
+    yield real
+    real.window.lighting.close()
+
+
+def test_real_light_gives_the_keyboard_to_the_upload_then_comes_back(real, qtbot):
+    window = real.window
+    window.open_animation(Animation((Frame(Image.new("RGB", (320, 172), "red"), 1000),), "rouge"))
+    qtbot.waitUntil(window.send_button.isEnabled)
+    window.lighting_panel.set_on(True)
+    qtbot.waitUntil(lambda: len(real.keyboards) == 1 and real.keyboards[0].sent != [])
+    with qtbot.waitSignal(window.controller.finished) as signal:
+        window.send()
+    assert signal.args == ["done"]
+    qtbot.waitUntil(lambda: len(real.keyboards) == 3 and real.keyboards[2].sent != [])
+    assert real.steps == ["ouvre 0", "ferme 0", "ouvre 1", "ferme 1", "ouvre 2"]
+    assert real.commands(0) == real.commands(2) == {CMD_LIGHT}
+    assert CMD_LIGHT not in real.commands(1) and len(real.keyboards[1].sent) == 217
+
+
+def test_real_light_and_upload_look_for_the_rk_software(real, qtbot):
+    window = real.window
+    window.lighting_panel.set_on(True)
+    qtbot.waitUntil(lambda: len(real.keyboards) == 1 and real.keyboards[0].sent != [])
+    assert window.lighting.release()
+    real.rk = True
+    window.lighting.resume()
+    qtbot.waitUntil(lambda: window.lighting_panel.status.text() == messages.LIGHTING["rk_running"])
+    with qtbot.waitSignal(window.controller.failed) as signal:
+        window.controller.set_time(S98)
+    assert signal.args == ["rk_running"]
+    assert real.steps == ["ouvre 0", "ferme 0"]

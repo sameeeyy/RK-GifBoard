@@ -64,28 +64,23 @@ def create_window(simulation: bool, tray: Tray | None = None) -> MainWindow:
     library = LibraryStore(data_folder() / "library")
     if simulation:
         fake = Selection("ready", DeviceInfo(b"simulation", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8))
-        lighting = LightingController(lambda: fake, lambda device: LatestTransport(), lambda: False)
-        controller = UploadController(
-            lambda: fake,
-            lambda device: FakeTransport(_slow_accept),
-            lambda: False,
-            free_keyboard=lighting.release,
-            give_back=lighting.resume,
-        )
-        history = UploadHistory(data_folder() / "simulation.json")
-        lighting_store = LightingStore(data_folder() / "lighting-simulation.json")
-        window = MainWindow(controller, history, settings, library, lighting, lighting_store, tray=tray)
+        find, rk_running = lambda: fake, lambda: False
+        open_light, open_screen = lambda device: LatestTransport(), lambda device: FakeTransport(_slow_accept)
+        history_file, lighting_file = "simulation.json", "lighting-simulation.json"
+    else:
+        find, rk_running = lambda: select_device(list_devices()), rk_software_running
+        open_light = open_screen = HidTransport
+        history_file, lighting_file = "history.json", "lighting.json"
+    lighting = LightingController(find, open_light, rk_running)
+    controller = UploadController(
+        find, open_screen, rk_running, free_keyboard=lighting.release, give_back=lighting.resume
+    )
+    history = UploadHistory(data_folder() / history_file)
+    lighting_store = LightingStore(data_folder() / lighting_file)
+    window = MainWindow(controller, history, settings, library, lighting, lighting_store, tray=tray)
+    if simulation:
         window.setWindowTitle("RK GifBoard (simulation, rien n'est envoyé)")
-        return window
-
-    def find() -> Selection:
-        return select_device(list_devices())
-
-    lighting = LightingController(find, HidTransport, rk_software_running)
-    controller = UploadController(find, HidTransport, free_keyboard=lighting.release, give_back=lighting.resume)
-    history = UploadHistory(data_folder() / "history.json")
-    lighting_store = LightingStore(data_folder() / "lighting.json")
-    return MainWindow(controller, history, settings, library, lighting, lighting_store, tray=tray)
+    return window
 
 
 def _start_log(early: MemoryHandler) -> None:
@@ -121,7 +116,7 @@ def main(simulation: bool = False, file: str | None = None) -> int:
     if french.load("qtbase_fr", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(french)
     window = create_window(simulation, Tray(app.windowIcon(), app))
-    # Cachée, la fenêtre laisse le programme ouvert. Seule une vraie fermeture le quitte.
+    # Fenêtre cachée, fermer la dernière autre fenêtre quitterait le programme. Seule sa vraie fermeture le quitte.
     app.setQuitOnLastWindowClosed(False)
     window.closing.connect(single.stop_answering)
     window.closed.connect(single.close)
