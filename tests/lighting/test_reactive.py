@@ -1,5 +1,5 @@
 import time
-from math import hypot
+from math import ceil, hypot
 from statistics import fmean
 from threading import Thread
 
@@ -9,13 +9,24 @@ from rk_gifboard.lighting.effects.base import POINTS, chance
 from rk_gifboard.lighting.layout import KEYS
 from rk_gifboard.lighting.reactive import LIFE, MAX_HITS, Hit, Ripples, draw_waves
 from rk_gifboard.lighting.settings import PAINTED, REACTIVE, Layer, LightSettings, Phase, render
-from tests.lighting.test_effects import BLACK, BLUE, RATE, RED, WHITE, luminance, red_only, too_fast
+from tests.lighting.test_effects import (
+    BLACK,
+    BLUE,
+    RATE,
+    RED,
+    WHITE,
+    luminance,
+    red_only,
+    too_fast,
+    worst_share,
+)
 
 GREEN = (0, 255, 0)
 DARK = [BLACK] * len(KEYS)
 G = next(i for i, key in enumerate(KEYS) if key.led == 33)  # au milieu des lettres
 ESC = 0
 FAR = max(range(len(KEYS)), key=lambda i: POINTS[i][0])
+WORST = 34  # celle dont l'onde fait clignoter le plus de touches, sur les 99 essayées
 FRAME = 0.04 * 2  # une image du clavier à la vitesse maximale
 PAINTING = tuple((n, 200, 0) for n in range(len(KEYS)))
 
@@ -32,10 +43,10 @@ def wave(phase, key=G, size=50, ground=DARK, colors=(WHITE,)):
     return draw_waves(ground, [Hit(key, 0.0, 0)], phase, colors, size)
 
 
-def ripples_at(phase=0.0):
+def ripples_at(phase=0.0, speed=100):
     clock = [phase]
     time_line = Phase(lambda: clock[0])
-    time_line.set_speed(100)
+    time_line.set_speed(speed)
     return Ripples(time_line), clock
 
 
@@ -74,16 +85,16 @@ def test_wave_travels_outwards_and_ends(size):
 def test_light_is_strongest_at_the_front():
     image = wave(0.4 * LIFE, key=ESC, size=100)
     row = sorted((key for key in range(len(KEYS)) if KEYS[key].cy < 0.02), key=lambda key: KEYS[key].cx)
-    levels = [image[key][0] for key in row]
+    levels = [image[key][0] for key in row[1:]]  # sans la touche frappée, qui garde son éclat
     front = levels.index(max(levels))
-    assert 0 < front < len(row) - 1
+    assert 0 < front < len(levels) - 1
     assert levels[: front + 1] == sorted(levels[: front + 1]) and levels[-1] == 0
 
 
 def test_size_sets_the_reach():
     def reach(size, key):
         images = [wave(LIFE * i / 50, key, size) for i in range(50)]
-        return max(distance(key, far) for far in range(len(KEYS)) if max(image[far][0] for image in images) > 40)
+        return max(distance(key, far) for far in range(len(KEYS)) if max(image[far][0] for image in images) > 30)
 
     reaches = [reach(size, ESC) for size in (1, 25, 50, 75, 100)]
     assert reaches == sorted(set(reaches))
@@ -177,6 +188,14 @@ def test_at_most_16_hits():
     assert [hit.index for hit in ripples.current()] == list(range(24, 40))
 
 
+@pytest.mark.parametrize("index", [-1, len(KEYS), 10**6])
+def test_a_position_outside_the_keyboard_is_ignored(index, caplog):
+    ripples, _ = ripples_at()
+    ripples.hit(index)
+    assert ripples.current() == ()
+    assert caplog.text == ""
+
+
 def test_a_hit_never_shows_in_a_text():
     ripples, _ = ripples_at(4321.5)
     ripples.hit(77)
@@ -225,8 +244,8 @@ def test_hit_and_render_from_two_threads():
 
 
 def typed(settings, strikes, seconds=10):
-    """Images à la vitesse maximale, RATE par seconde ; `strikes` donne (instant, touche)."""
-    ripples, clock = ripples_at()
+    """RATE images par seconde ; `strikes` donne (instant, touche)."""
+    ripples, clock = ripples_at(speed=settings.speed)
     waiting = sorted(strikes)
     images = []
     for i in range(seconds * RATE):
@@ -238,14 +257,63 @@ def typed(settings, strikes, seconds=10):
     return images
 
 
-def flashes(images, measure=luminance):
-    return too_fast([fmean(map(measure, image)) for image in images], 0.2)
+def flashes(images, measure=luminance, step=0.2):
+    return too_fast([fmean(map(measure, image)) for image in images], step)
+
+
+def one_key(rate, seconds=4):
+    return [(n / rate, G) for n in range(int(seconds * rate))]
+
+
+def random_keys(rate, seconds=4):
+    return [(n / rate, int(chance(1, n) * 98.9)) for n in range(int(seconds * rate))]
+
+
+PALETTES = {"blanc": (WHITE,), "vert": (GREEN,), "rouge-bleu": (RED, BLUE)}
+
+
+@pytest.mark.parametrize("colors", PALETTES.values(), ids=PALETTES)
+@pytest.mark.parametrize("speed", [50, 85, 100])
+@pytest.mark.parametrize("size", [1, 50, 75, 100])
+def test_typing_never_makes_the_keyboard_pulse(size, speed, colors):
+    """Compté dès 0,1, la moitié d'un clignotement : une pulsation régulière gêne avant d'en être un."""
+    settings = reactive(size=size, speed=speed, colors=colors)
+    for strikes in (*map(one_key, (3.5, 4, 4.5, 5, 8)), *map(random_keys, (8, 15))):
+        images = typed(settings, strikes, seconds=4)
+        assert not flashes(images, step=0.1)
+        assert not flashes(images, red_only, step=0.1)
+
+
+@pytest.mark.parametrize("colors", PALETTES.values(), ids=PALETTES)
+@pytest.mark.parametrize("size", [1, 25, 50, 75, 100])
+def test_few_keys_flicker_at_normal_speed(size, colors):
+    """Jusqu'à 4 frappes par seconde ; au-delà, c'est la frappe elle-même qui donne le rythme."""
+    settings = reactive(size=size, speed=50, colors=colors)
+    for strikes in ([(n / 4, key) for n in range(16)] for key in (ESC, G, FAR, WORST)):
+        assert worst_share(typed(settings, strikes, seconds=4), luminance) <= 0.25
+    assert worst_share(typed(settings, random_keys(4), seconds=4), luminance) <= 0.25
 
 
 @pytest.mark.parametrize("size", [1, 50, 100])
-def test_fast_typing_never_flashes_the_keyboard(size):
-    strikes = [(n / 15, int(chance(size, n) * 98.9)) for n in range(150)]
-    assert not flashes(typed(reactive(size=size), strikes))
+@pytest.mark.parametrize("rate", [4, 8])
+def test_each_strike_lights_its_key_as_much(size, rate):
+    settings = reactive(size=size, speed=100)
+    strikes = random_keys(rate)
+    images = typed(settings, strikes, seconds=4)
+    firsts = [images[ceil(moment * RATE) + 1][key][0] for moment, key in strikes]  # 20 à 40 ms après la frappe
+    assert min(firsts) > 215 and max(firsts) - min(firsts) < 25
+
+
+@pytest.mark.parametrize("size", [50, 100])
+def test_a_hit_reads_as_a_ring(size):
+    """À mi-parcours, la touche frappée mise à part, l'anneau est plus clair que l'intérieur et que l'extérieur."""
+    image = wave(0.3 * LIFE, size=size)
+    levels = {key: image[key][0] for key in range(len(KEYS)) if key != G}
+    front = distance(G, max(levels, key=levels.get))
+    inside = [level for key, level in levels.items() if distance(G, key) < front / 2]
+    outside = [level for key, level in levels.items() if distance(G, key) > front + 0.3]
+    assert max(levels.values()) > 60
+    assert max(levels.values()) > 1.8 * fmean(inside) and max(outside) < 10
 
 
 HALVES = tuple(WHITE if key.cx < 0.5 else BLACK for key in KEYS)
@@ -256,13 +324,12 @@ HALVES = tuple(WHITE if key.cx < 0.5 else BLACK for key in KEYS)
     [((WHITE,), ()), ((BLACK,), (WHITE,) * 99), ((WHITE, BLACK), (GREEN,) * 99), ((WHITE, BLACK), HALVES)],
     ids=["blanc-sur-noir", "noir-sur-blanc", "noir-et-blanc-sur-vert", "noir-et-blanc-sur-moities"],
 )
-@pytest.mark.parametrize("rate", [4, 6])
+@pytest.mark.parametrize("rate", [4, 5])
 def test_chords_in_rhythm_never_flash_the_keyboard(colors, keys, rate):
-    """Le pire cas : plusieurs touches frappées ensemble, à un rythme qui laisse l'onde s'éteindre entre deux."""
+    """Le pire cas : dix touches frappées ensemble, en rythme. Une telle salve reste sous le seuil, sans plus."""
     ground = Layer(PAINTED, (WHITE,), "right") if keys else None
     settings = reactive(size=100, colors=colors, ground=ground, keys=keys)
-    chord = [next(i for i, key in enumerate(KEYS) if key.led == led) for led in (13, 26, 39, 52, 60, 87)]
-    strikes = [(beat / rate, key) for beat in range(4 * rate) for key in chord[beat % 2 :: 2]]
+    strikes = [(beat / rate, int(chance(n, beat) * 98.9)) for beat in range(4 * rate) for n in range(10)]
     assert not flashes(typed(settings, strikes, seconds=4))
 
 

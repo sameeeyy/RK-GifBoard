@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from math import hypot, sqrt
 from operator import mul
+from statistics import fmean
 from threading import Lock
 from typing import TYPE_CHECKING
 
@@ -19,11 +20,26 @@ MAX_HITS = 16
 LIFE = 1.0  # durée d'une onde, dans l'unité de `Phase` : la même pour toutes les tailles
 
 _NEAR, _FAR = 0.22, 4.0  # chemin parcouru par l'onde aux tailles 1 et 100
-# Un clignotement compte à partir de 0,2 fois la lumière d'un clavier tout blanc. Les ondes n'en déplacent jamais
-# autant : quel que soit le rythme de la frappe, elles ne peuvent donc pas faire clignoter tout le clavier.
+_CLOSE = 0.3  # la lumière d'une onde baisse à cette distance de la touche frappée
+# Lumière gardée au loin par une onde blanche sur fond noir. Plus forte, une frappe régulière ferait battre tout le
+# clavier à son rythme, et clignoter une à une trop de touches. Une couleur qui tranche moins sur le fond en garde davantage, jusqu'à 2,5 fois plus.
+_AFAR, _LEAST_CONTRAST = 0.11, 0.4
+_CREST, _TRAIL = 0.45, 0.2  # largeur du front, et part de sa lumière que garde la traîne
+# Dernier recours, quand beaucoup de touches sont frappées ensemble. Un clignotement compte à partir de 0,2 fois la
+# lumière d'un clavier tout blanc : les ondes n'en déplacent jamais autant, quel que soit le rythme.
 _MOST_LIGHT = 0.17
 
-_DISTANCES = tuple(tuple(hypot(x - x2, y - y2) for x2, y2 in POINTS) for x, y in POINTS)
+
+def _closeness(distance: float) -> float:
+    """De 1 sur la touche frappée à 0 au loin."""
+    return 1 / (1 + (distance / _CLOSE) ** 5)
+
+
+# Pour chaque touche frappée, la distance de chaque touche et sa proximité
+_AROUND = tuple(
+    tuple((distance, _closeness(distance)) for distance in (hypot(x - x2, y - y2) for x2, y2 in POINTS))
+    for x, y in POINTS
+)
 
 
 @dataclass(frozen=True, repr=False)  # jamais écrit dans un journal, même par erreur
@@ -43,6 +59,8 @@ class Ripples:
         self._next = 0
 
     def hit(self, index: int) -> None:
+        if not 0 <= index < len(POINTS):
+            return  # sans rien en dire : même fausse, une position ne s'écrit nulle part
         with self._lock:
             self._hits.append(Hit(index, self._forget_old(), self._next))
             self._next += 1
@@ -69,30 +87,36 @@ def draw_waves(
     ground: list[Color], hits: Sequence[Hit], phase: float, colors: tuple[Color, ...], size: int
 ) -> list[Color]:
     """Pose les ondes sur le fond. `hits` va de la frappe la plus ancienne à la plus récente."""
-    levels = [0.0] * len(ground)  # de 0, le fond, à 1, la couleur de l'onde
+    levels = [0.0] * len(ground)  # part de la lumière qui vient de l'onde : 0, le fond ; 1, sa couleur
     owners = [0] * len(ground)
     reach = _NEAR * (_FAR / _NEAR) ** ((size - 1) / 99)
-    edge, tail = PITCH + 0.05 * reach, 0.25 + 0.35 * reach
+    edge, tail = PITCH + 0.02 * reach, 0.25 + 0.5 * reach
+    ground_light = fmean(map(_luminance, ground))
     for rank, hit in enumerate(reversed(hits)):
         # Une frappe peut arriver juste après la lecture de `phase`
         age = max(phase - hit.born, 0.0) / LIFE
         if age >= 1:
             continue
         front = reach * (1 - (1 - age) ** 1.5)
+        front_close = _closeness(front)
+        contrast = abs(_luminance(colors[hit.number % len(colors)]) - ground_light)
+        afar = _AFAR / max(contrast, _LEAST_CONTRAST)
         # Les plus anciennes faiblissent avant d'être chassées par une 17e frappe
-        strength = (1 - smooth(age)) * min(1.0, 2 * (1 - rank / MAX_HITS))
-        for key, distance in enumerate(_DISTANCES[hit.index]):
+        strength = (1 - smooth(age)) * min(1.0, 2 * (1 - rank / MAX_HITS)) ** 2
+        for key, (distance, close) in enumerate(_AROUND[hit.index]):
             passed = front - distance  # négatif devant l'onde
             if passed <= -edge or passed >= tail:
                 continue
-            level = strength * (1 + passed / edge if passed < 0 else (1 - passed / tail) ** 1.5)
+            level = strength * ((1 + passed / edge) ** 2 if passed < 0 else (1 - passed / tail) ** 1.5)
+            if key != hit.index:  # la touche frappée garde tout son éclat
+                level *= afar + (1 - afar) * min(close, front_close)
+                if passed > 0:  # un front net, puis une traîne plus douce
+                    level *= _TRAIL + (1 - _TRAIL) * max(1 - passed / _CREST, 0.0) ** 2
             if level > levels[key]:
                 levels[key], owners[key] = level, hit.number
     if not any(levels):
         return ground
 
-    # Mélange de lumières et non de valeurs : la lumière d'une touche suit le carré de sa valeur
-    levels = [level * level for level in levels]
     gain = _gain(ground, levels, colors)
     image = []
     for color, level, owner in zip(ground, levels, owners, strict=True):
@@ -103,6 +127,7 @@ def draw_waves(
 
 
 def _blend(ground: Color, wave: Color, amount: float) -> Color:
+    """Mélange de lumières et non de valeurs : la lumière d'une touche suit le carré de sa valeur."""
     (red, green, blue), (red2, green2, blue2) = ground, wave
     rest = 1 - amount
     return (
