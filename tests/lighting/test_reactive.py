@@ -1,4 +1,5 @@
 import time
+from itertools import pairwise
 from math import ceil, hypot
 from statistics import fmean
 from threading import Thread
@@ -113,12 +114,37 @@ def test_colours_take_turns():
     assert (second - first, third - second) == (1, 1)
 
 
-def test_overlapping_waves_take_the_strongest_and_never_add_up():
+def light(color):
+    return sum(value * value for value in color)
+
+
+def test_overlapping_waves_mix_their_colours_and_never_add_up():
     one, other = Hit(G, 0.0, 0), Hit(G + 1, 0.0, 1)
     both = draw_waves(DARK, [one, other], 0.2, (RED, BLUE), 1)
     alone = [draw_waves(DARK, [hit], 0.2, (RED, BLUE), 1) for hit in (one, other)]
-    assert all(color in choices for color, *choices in zip(both, *alone, strict=True))
-    assert both[G] == alone[0][G] and both[G + 1] == alone[1][G + 1]
+    for mixed, *parts in zip(both, *alone, strict=True):
+        assert light(mixed) <= max(map(light, parts)) * 1.03 + 30  # l'arrondi, rien de plus
+    met = [key for key in range(len(KEYS)) if min(max(alone[0][key]), max(alone[1][key])) > 40]
+    assert met and all(both[key][0] > 0 and both[key][2] > 0 for key in met)
+    assert both[G][0] > both[G][2] and both[G + 1][2] > both[G + 1][0]  # chacune domine sur sa touche
+
+
+def test_two_equal_waves_give_an_even_mix():
+    image = draw_waves(DARK, [Hit(G, 0.0, 0), Hit(G, 0.0, 1)], 0.1, (RED, BLUE), 50)
+    assert all(abs(red - blue) <= 12 for red, _, blue in image)
+    assert image[G][0] > 100
+
+
+def test_the_mix_never_jumps_between_two_images():
+    """Deux ondes qui se croisent : une touche glisse d'une couleur à l'autre au lieu de basculer."""
+    hits = [Hit(G, 0.0, 0), Hit(G + 4, 0.0, 1)]
+    images = [draw_waves(DARK, hits, i / 200, (RED, BLUE), 50) for i in range(4, 200)]
+    steps = [
+        max(abs(a - b) for a, b in zip(before[key], after[key], strict=True))
+        for before, after in pairwise(images)
+        for key in range(len(KEYS))
+    ]
+    assert max(steps) < 40
 
 
 def test_an_old_wave_fades_before_it_is_dropped():
@@ -304,14 +330,14 @@ def test_each_strike_lights_its_key_as_much(size, rate):
     assert min(firsts) > 215 and max(firsts) - min(firsts) < 25
 
 
-@pytest.mark.parametrize("size", [50, 100])
-def test_a_hit_reads_as_a_ring(size):
+@pytest.mark.parametrize("size, edge", [(50, 0.3), (100, 0.7)])  # le bord s'élargit avec l'onde
+def test_a_hit_reads_as_a_ring(size, edge):
     """À mi-parcours, la touche frappée mise à part, l'anneau est plus clair que l'intérieur et que l'extérieur."""
-    image = wave(0.3 * LIFE, size=size)
+    image = wave(0.4 * LIFE, size=size)
     levels = {key: image[key][0] for key in range(len(KEYS)) if key != G}
     front = distance(G, max(levels, key=levels.get))
     inside = [level for key, level in levels.items() if distance(G, key) < front / 2]
-    outside = [level for key, level in levels.items() if distance(G, key) > front + 0.3]
+    outside = [level for key, level in levels.items() if distance(G, key) > front + edge]
     assert max(levels.values()) > 60
     assert max(levels.values()) > 1.8 * fmean(inside) and max(outside) < 10
 

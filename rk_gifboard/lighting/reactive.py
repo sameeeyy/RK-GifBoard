@@ -26,6 +26,9 @@ _CLOSE = 0.3  # la lumière d'une onde baisse à cette distance de la touche fra
 # davantage, jusqu'à 2,5 fois plus.
 _AFAR, _LEAST_CONTRAST = 0.11, 0.4
 _CREST, _TRAIL = 0.45, 0.2  # largeur du front, et part de sa lumière que garde la traîne
+# Une grande onde va vite : son bord s'élargit avec elle, pour que chaque touche s'allume en plusieurs images.
+_EDGE = 0.12
+_EASE = 1.25  # ralentissement de l'onde : 1, aucun
 # Dernier recours, quand beaucoup de touches sont frappées ensemble. Un clignotement compte à partir de 0,2 fois la
 # lumière d'un clavier tout blanc : les ondes n'en déplacent jamais autant, quel que soit le rythme.
 _MOST_LIGHT = 0.17
@@ -89,18 +92,20 @@ def draw_waves(
 ) -> list[Color]:
     """Pose les ondes sur le fond. `hits` va de la frappe la plus ancienne à la plus récente."""
     levels = [0.0] * len(ground)  # part de la lumière qui vient de l'onde : 0, le fond ; 1, sa couleur
-    owners = [0] * len(ground)
+    mixes = [(0.0, 0.0, 0.0, 0.0)] * len(ground)  # lumière des ondes qui se croisent, puis leur poids total
     reach = _NEAR * (_FAR / _NEAR) ** ((size - 1) / 99)
-    edge, tail = PITCH + 0.02 * reach, 0.25 + 0.5 * reach
+    edge, tail = PITCH + _EDGE * reach, 0.25 + 0.5 * reach
     ground_light = fmean(map(_luminance, ground))
     for rank, hit in enumerate(reversed(hits)):
         # Une frappe peut arriver juste après la lecture de `phase`
         age = max(phase - hit.born, 0.0) / LIFE
         if age >= 1:
             continue
-        front = reach * (1 - (1 - age) ** 1.5)
+        front = reach * (1 - (1 - age) ** _EASE)
         front_close = _closeness(front)
-        contrast = abs(_luminance(colors[hit.number % len(colors)]) - ground_light)
+        color = colors[hit.number % len(colors)]
+        red, green, blue = (value * value for value in color)
+        contrast = abs(_luminance(color) - ground_light)
         afar = _AFAR / max(contrast, _LEAST_CONTRAST)
         # Les plus anciennes faiblissent avant d'être chassées par une 17e frappe
         strength = (1 - smooth(age)) * min(1.0, 2 * (1 - rank / MAX_HITS)) ** 2
@@ -113,28 +118,38 @@ def draw_waves(
                 level *= afar + (1 - afar) * min(close, front_close)
                 if passed > 0:  # un front net, puis une traîne plus douce
                     level *= _TRAIL + (1 - _TRAIL) * max(1 - passed / _CREST, 0.0) ** 2
+            # La plus forte donne la lumière, sans rien ajouter ; toutes donnent la couleur, chacune selon sa force.
             if level > levels[key]:
-                levels[key], owners[key] = level, hit.number
+                levels[key] = level
+            weight = level * level
+            mixed_red, mixed_green, mixed_blue, total = mixes[key]
+            mixes[key] = (
+                mixed_red + red * weight,
+                mixed_green + green * weight,
+                mixed_blue + blue * weight,
+                total + weight,
+            )
     if not any(levels):
         return ground
 
     gain = _gain(ground, levels, colors)
     image = []
-    for color, level, owner in zip(ground, levels, owners, strict=True):
+    for color, level, mix in zip(ground, levels, mixes, strict=True):
         if level:
-            color = _blend(color, colors[owner % len(colors)], level * gain)
+            color = _blend(color, mix, level * gain)
         image.append(color)
     return image
 
 
-def _blend(ground: Color, wave: Color, amount: float) -> Color:
+def _blend(ground: Color, mix: tuple[float, float, float, float], amount: float) -> Color:
     """Mélange de lumières et non de valeurs : la lumière d'une touche suit le carré de sa valeur."""
-    (red, green, blue), (red2, green2, blue2) = ground, wave
-    rest = 1 - amount
+    red, green, blue = ground
+    mixed_red, mixed_green, mixed_blue, total = mix
+    rest, share = 1 - amount, amount / total
     return (
-        round(sqrt(red * red * rest + red2 * red2 * amount)),
-        round(sqrt(green * green * rest + green2 * green2 * amount)),
-        round(sqrt(blue * blue * rest + blue2 * blue2 * amount)),
+        round(sqrt(red * red * rest + mixed_red * share)),
+        round(sqrt(green * green * rest + mixed_green * share)),
+        round(sqrt(blue * blue * rest + mixed_blue * share)),
     )
 
 

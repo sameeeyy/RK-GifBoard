@@ -791,7 +791,7 @@ def test_hint_says_the_drawing_can_be_clicked(bench, panel):
 
 
 def test_wireless_is_told_as_an_information(bench, panel):
-    text = "Par le récepteur sans fil : animation simplifiée pour ménager la batterie."
+    text = "Sans fil : moins d'images et de couleurs qu'avec le câble."
     bench.reactive()
     panel.set_on(True)
     panel.set_state("on", "wireless")

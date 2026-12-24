@@ -1,8 +1,8 @@
 # Éclairage RVB du RK S98 : conception de la version 1.2
 
 Statut : les trois ajouts et leur ordre ont été validés par l'utilisateur le 2026-12-24, ainsi que le sans-fil si l'essai
-réussissait. Il a réussi le même jour. Construit en version 1.2.0 ; **l'essai réel de l'application reste à faire** :
-les tests automatiques n'utilisent ni le vrai clavier ni les vraies frappes.
+réussissait. Il a réussi le même jour. Construit en version 1.2.0 et essayé par l'utilisateur sur son clavier le
+2026-12-24, avec une liste de sept points : tout est bon, avec une demande d'ondes plus fluides, faite ensuite.
 Plan : [plan-eclairage-2.md](plan-eclairage-2.md).
 Complète [conception-eclairage.md](conception-eclairage.md), dont toutes les règles restent valables.
 
@@ -129,6 +129,9 @@ et ses états et ne connaît pas les paquets.
   valeurs, la frappe de l'utilisateur donne le rythme ; et elle n'est établie que sur fond noir (ondes noires sur fond
   blanc : 41 % des touches).
 - **Grandes ondes :** leur lumière baisse en s'éloignant de la touche, pour que le clavier entier ne batte pas.
+- **Ondes qui se croisent :** demandé après l'essai. La plus forte donne la lumière, sans rien ajouter ; toutes donnent
+  la couleur, chacune selon sa force. Le bord d'une onde s'élargit avec sa taille, pour que les touches s'allument en
+  plusieurs images.
 - **Ouverture du récepteur :** 3 s au plus, abandonnée dès qu'un envoi, un arrêt ou un câble l'attend.
 - **Clavier toujours là :** la question `07` est posée sur le récepteur ouvert, toutes les 10 s, et la réponse lue entre
   deux images, sans interrompre la lumière.

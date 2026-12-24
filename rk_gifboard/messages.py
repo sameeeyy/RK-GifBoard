@@ -25,7 +25,7 @@ LIGHTING = {
     "unsupported": "L'appareil branché n'est pas pris en charge.",
     "open": "Clavier inaccessible : débranché, ou pris par un autre programme.",
     "paused": "En pause pendant un envoi au clavier.",
-    "wireless": "Par le récepteur sans fil : animation simplifiée pour ménager la batterie.",
+    "wireless": "Sans fil : moins d'images et de couleurs qu'avec le câble.",
     "searching": "Recherche du clavier sans fil…",
     "asleep": "Le clavier ne répond pas en sans fil : éteint, en veille ou hors de portée.",
     "not_s98": "Le clavier relié au récepteur n'est pas un S98.",
