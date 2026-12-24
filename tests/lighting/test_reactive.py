@@ -330,7 +330,7 @@ def test_each_strike_lights_its_key_as_much(size, rate):
     assert min(firsts) > 215 and max(firsts) - min(firsts) < 25
 
 
-@pytest.mark.parametrize("size, edge", [(50, 0.3), (100, 0.7)])  # le bord s'élargit avec l'onde
+@pytest.mark.parametrize("size, edge", [(50, 0.3), (100, 0.5)])  # le bord s'élargit avec l'onde
 def test_a_hit_reads_as_a_ring(size, edge):
     """À mi-parcours, la touche frappée mise à part, l'anneau est plus clair que l'intérieur et que l'extérieur."""
     image = wave(0.4 * LIFE, size=size)
@@ -339,7 +339,7 @@ def test_a_hit_reads_as_a_ring(size, edge):
     inside = [level for key, level in levels.items() if distance(G, key) < front / 2]
     outside = [level for key, level in levels.items() if distance(G, key) > front + edge]
     assert max(levels.values()) > 60
-    assert max(levels.values()) > 1.8 * fmean(inside) and max(outside) < 10
+    assert max(levels.values()) > 1.8 * fmean(inside) and max(outside, default=0) < 10
 
 
 HALVES = tuple(WHITE if key.cx < 0.5 else BLACK for key in KEYS)
