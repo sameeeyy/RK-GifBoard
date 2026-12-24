@@ -47,6 +47,10 @@ def test_eraser_is_a_toggle(tools):
     assert tools.erasing
     tools.eraser_button.click()
     assert not tools.erasing
+    tools.eraser_button.click()
+    for _ in range(2):  # sans effet si elle est déjà posée
+        tools.stop_erasing()
+        assert not tools.erasing
 
 
 def test_undo_button_and_shortcut(tools, page, qtbot):

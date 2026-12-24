@@ -77,16 +77,22 @@ class Bench:
         """Passe à « Mes touches »."""
         self.panel.effect_buttons[PAINTED].click()
 
+    def center(self, led):
+        key = KEYS[position(led)]
+        return self.panel.view.to_widget(key.x + key.width / 2, key.y + key.height / 2).toPoint()
+
+    def start_stroke(self, *leds):
+        """Glisse sur le clavier dessiné, d'une touche à la suivante, sans relâcher."""
+        self.qtbot.mousePress(self.panel.view, Qt.MouseButton.LeftButton, pos=self.center(leds[0]))
+        for led in leds[1:]:
+            self.qtbot.mouseMove(self.panel.view, self.center(led))
+
+    def end_stroke(self, led):
+        self.qtbot.mouseRelease(self.panel.view, Qt.MouseButton.LeftButton, pos=self.center(led))
+
     def stroke(self, *leds):
-        """Glisse sur le clavier dessiné, d'une touche à la suivante."""
-        view, points = self.panel.view, []
-        for led in leds:
-            key = KEYS[position(led)]
-            points.append(view.to_widget(key.x + key.width / 2, key.y + key.height / 2).toPoint())
-        self.qtbot.mousePress(view, Qt.MouseButton.LeftButton, pos=points[0])
-        for point in points[1:]:
-            self.qtbot.mouseMove(view, point)
-        self.qtbot.mouseRelease(view, Qt.MouseButton.LeftButton, pos=points[-1])
+        self.start_stroke(*leds)
+        self.end_stroke(leds[-1])
 
     def rate(self):
         """Vitesse réelle des animations."""
@@ -417,6 +423,86 @@ def test_actions_during_a_stroke_keep_the_steps_in_order(bench, panel, qtbot):
     for expected in (zoned, dragged, UNPAINTED):
         panel.tools.undo_button.click()
         assert panel.settings().keys == expected
+
+
+def test_leaving_the_mode_during_a_stroke_makes_one_step(bench, panel):
+    bench.paint()
+    bench.start_stroke(8, 20)
+    drawn = panel.settings().keys
+    panel.effect_buttons["fire"].click()
+    bench.end_stroke(20)
+    bench.paint()
+    assert panel.settings().keys == drawn != UNPAINTED
+    panel.tools.undo_button.click()
+    assert panel.settings().keys == UNPAINTED and not panel.tools.undo_button.isEnabled()
+
+
+def test_hiding_the_page_during_a_stroke_makes_one_step(bench, panel):
+    panel.show()
+    bench.paint()
+    bench.start_stroke(8, 20)
+    drawn = panel.settings().keys
+    panel.hide()
+    panel.show()
+    bench.end_stroke(20)
+    assert panel.settings().keys == drawn != UNPAINTED
+    panel.tools.undo_button.click()
+    assert panel.settings().keys == UNPAINTED and not panel.tools.undo_button.isEnabled()
+
+
+def test_painted_preset_during_a_stroke_is_a_step_of_its_own(bench, panel):
+    bench.paint()
+    bench.edit(RED)
+    bench.save_preset("Vide")
+    bench.start_stroke(8, 20)
+    drawn = panel.settings().keys
+    bench.pick("Vide")
+    bench.end_stroke(20)
+    assert panel.settings().keys == UNPAINTED
+    panel.tools.undo_button.click()
+    assert panel.settings().keys == drawn != UNPAINTED
+    panel.tools.undo_button.click()
+    assert panel.settings().keys == UNPAINTED and not panel.tools.undo_button.isEnabled()
+
+
+def test_choosing_a_colour_puts_the_eraser_down(bench, panel, qtbot):
+    bench.paint()
+    bench.edit(RED)
+    eraser = panel.tools.eraser_button
+    for choose in (
+        lambda: bench.edit(BLUE),
+        lambda: qtbot.keyClick(panel.picker.square, Qt.Key.Key_Down),
+        panel.picker.recent_buttons[0].click,
+        panel.picker.recent_buttons[0].click,  # déjà la couleur du pinceau
+    ):
+        eraser.click()
+        assert panel.tools.erasing
+        choose()
+        assert not panel.tools.erasing
+    bench.stroke(8)
+    assert painted(panel, panel.state.brush) == {position(8)}
+
+
+def test_eraser_stays_while_no_colour_is_chosen(bench, panel, qtbot):
+    with qtbot.waitActive(panel):
+        panel.show()
+        panel.activateWindow()
+    bench.paint()
+    panel.tools.zone_buttons["all"].click()
+    panel.tools.eraser_button.click()
+    panel.picker.code.setFocus()  # visité, puis quitté sans rien changer
+    bench.stroke(8)
+    panel.tools.undo_button.click()
+    panel.brightness.setValue(20)
+    assert panel.tools.erasing
+
+
+def test_leaving_the_mode_puts_the_eraser_down(bench, panel):
+    bench.paint()
+    panel.tools.eraser_button.click()
+    panel.effect_buttons["fire"].click()
+    bench.paint()
+    assert not panel.tools.erasing
 
 
 def test_eraser_and_zones(bench, panel):

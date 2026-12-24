@@ -60,6 +60,8 @@ QPushButton#choice:checked {{ background: {TEXT}; border-color: {TEXT}; color: {
 QPushButton#choice:focus {{ border-color: {AMBER}; }}
 QPushButton#choice:disabled {{ background: {INK}; border-color: {PANEL}; color: #857E9A; }}
 QPushButton#choice:checked:disabled {{ background: {PANEL}; }}
+QPushButton#tool:checked {{ background: {TEXT}; border-color: {TEXT}; color: {INK}; }}
+QPushButton#tool:checked:focus {{ border: 2px solid {AMBER}; padding: 6px 13px; }}
 QPushButton#small {{ padding: 0; font-size: 18px; }}
 QLabel#muted:disabled {{ color: #857E9A; }}
 

@@ -109,6 +109,8 @@ class LightingPanel(QWidget):
         self.picker.set_recent(self.state.recent)
         self.picker.edited.connect(self._edit_color)
         self.picker.settled.connect(self._remember_color)
+        for button in self.picker.recent_buttons:
+            button.clicked.connect(self.tools.stop_erasing)  # `edited` ne dit rien si c'est déjà la couleur du pinceau
 
         colors = QHBoxLayout()
         colors.setSpacing(2)
@@ -264,6 +266,7 @@ class LightingPanel(QWidget):
         if settings.still:
             self.state.painting = settings.keys
         else:
+            self.tools.stop_erasing()
             self._load_ambience(settings)
         self._select(min(self._selected, len(settings.colors) - 1))
         self.brightness.setValue(settings.brightness)
@@ -307,6 +310,7 @@ class LightingPanel(QWidget):
     def _edit_color(self, color: Color) -> None:
         if self.settings().still:
             self.state.brush = color
+            self.tools.stop_erasing()
             self._saver.start()
             return
         colors = self.settings().colors

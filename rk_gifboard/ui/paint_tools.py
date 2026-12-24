@@ -26,7 +26,7 @@ class PaintTools(QWidget):
             lines[i // _ZONES_PER_LINE].addWidget(button)
             self.zone_buttons[zone] = button
 
-        self.eraser_button = QPushButton("Gomme", objectName="choice", checkable=True)
+        self.eraser_button = QPushButton("Gomme", objectName="tool", checkable=True)
         self.eraser_button.setToolTip("Éteint les touches au lieu de les colorier")
         self.undo_button = QPushButton("Annuler")
         self.undo_button.setToolTip("Défait le dernier geste (Ctrl+Z)")
@@ -56,6 +56,9 @@ class PaintTools(QWidget):
     @property
     def erasing(self) -> bool:
         return self.eraser_button.isChecked()
+
+    def stop_erasing(self) -> None:
+        self.eraser_button.setChecked(False)
 
     def set_can_undo(self, possible: bool) -> None:
         self.undo_button.setEnabled(possible)

@@ -112,6 +112,19 @@ def test_release_that_never_arrived_ends_the_drag(bench):
     assert bench.events == [("pressed", 2), ("released", None)]
 
 
+def test_a_new_press_ends_a_stale_drag(bench):
+    bench.press(bench.center(2))
+    bench.press(bench.center(62))
+    bench.release(bench.center(62))
+    assert bench.events == [("pressed", 2), ("released", None), ("pressed", 62), ("released", None)]
+
+
+def test_accessible_name_says_when_it_can_be_painted(view):
+    assert "colorier" in view.accessibleName()
+    view.set_interactive(False)
+    assert view.accessibleName() == KeyboardView().accessibleName() == "Aperçu de l'éclairage du clavier"
+
+
 @pytest.mark.parametrize("leave", [lambda view: view.hide(), lambda view: view.set_interactive(False)])
 def test_leaving_during_a_drag_ends_it(bench, view, leave):
     bench.press(bench.center(2))
