@@ -3,9 +3,10 @@
 import json
 import logging
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from ..media.animation import Color
 from .effects import EFFECTS
 from .settings import LightSettings
 
@@ -14,12 +15,21 @@ log = logging.getLogger(__name__)
 _NAME_LENGTH = 40
 
 
+@dataclass(frozen=True)
+class Look:
+    """Ce qu'un effet garde pour lui quand on passe à un autre."""
+
+    colors: tuple[Color, ...]
+    direction: str
+
+
 @dataclass
 class LightingState:
     current: LightSettings
     presets: dict[str, LightSettings]
     restore: bool  # rallumer à l'ouverture de l'application
     tray_explained: bool  # l'explication de l'icône a déjà été montrée
+    looks: dict[str, Look] = field(default_factory=dict)  # par effet, seulement ceux déjà utilisés
 
 
 def clean_name(text: str) -> str:
@@ -39,11 +49,14 @@ class LightingStore:
             data = None
         if not isinstance(data, dict):
             data = {}
+        looks = _looks(data.get("looks"))
+        first = looks.get("aurora") or Look(EFFECTS["aurora"].colors, "right")
         return LightingState(
-            current=_settings(data.get("current")) or LightSettings("aurora", EFFECTS["aurora"].colors),
+            current=_settings(data.get("current")) or LightSettings("aurora", first.colors, direction=first.direction),
             presets=_presets(data.get("presets")),
             restore=data.get("restore") is True,
             tray_explained=data.get("tray_explained") is True,
+            looks=looks,
         )
 
     def save(self, state: LightingState) -> None:
@@ -65,6 +78,19 @@ def _settings(data: object) -> LightSettings | None:
         return None
     # Le JSON peut aussi contenir 50.5 ou true, que les bornes laissent passer.
     return settings if type(settings.speed) is type(settings.brightness) is int else None
+
+
+def _looks(data: object) -> dict[str, Look]:
+    if not isinstance(data, dict):
+        return {}
+    looks = {}
+    for effect, value in data.items():
+        try:
+            checked = LightSettings(effect, value["colors"], direction=value["direction"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        looks[effect] = Look(checked.colors, checked.direction)
+    return looks
 
 
 def _presets(data: object) -> dict[str, LightSettings]:

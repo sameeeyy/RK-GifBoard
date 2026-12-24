@@ -5,7 +5,7 @@ import pytest
 
 from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.settings import LightSettings
-from rk_gifboard.lighting.store import LightingState, LightingStore, clean_name
+from rk_gifboard.lighting.store import LightingState, LightingStore, Look, clean_name
 
 FIRE = LightSettings("fire", ((255, 0, 0), (0, 0, 255)), 12, "up", 34)
 DEFAULT = LightSettings("aurora", EFFECTS["aurora"].colors)
@@ -29,6 +29,7 @@ def test_first_launch(store):
 
 def test_round_trip(store):
     state = LightingState(FIRE, {"Été <b>": FIRE, "Calme": DEFAULT}, restore=True, tray_explained=True)
+    state.looks = {"rain": Look(((1, 2, 3),), "left"), "waves": Look(FIRE.colors, "up")}
     store.save(state)
     assert store.load() == state
     assert list(store.load().presets) == ["Été <b>", "Calme"]
@@ -79,6 +80,36 @@ def test_one_bad_preset_does_not_lose_the_others(tmp_path):
     state = load(tmp_path, {"current": GOOD, "presets": presets, "restore": True})
     assert (state.current, state.restore) == (FIRE, True)
     assert state.presets == {"un": FIRE, "six": FIRE}
+
+
+LOOK = {"colors": [[1, 2, 3]], "direction": "left"}
+
+
+def test_file_written_without_looks(tmp_path):
+    state = load(tmp_path, {"current": GOOD, "presets": {"a": GOOD}, "restore": True, "tray_explained": True})
+    assert state == LightingState(FIRE, {"a": FIRE}, restore=True, tray_explained=True, looks={})
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [None, 3, "x", [], {}, LOOK | {"colors": [[0, 0, 256]]}, LOOK | {"colors": None}, LOOK | {"direction": []}],
+)
+def test_one_bad_look_does_not_lose_the_others(tmp_path, damaged):
+    looks = {"waves": damaged, "disparu": LOOK, "rain": LOOK}
+    state = load(tmp_path, {"current": GOOD, "presets": {"a": GOOD}, "looks": looks})
+    assert (state.current, state.presets) == (FIRE, {"a": FIRE})
+    assert state.looks == {"rain": Look(((1, 2, 3),), "left")}
+
+
+@pytest.mark.parametrize("looks", [None, [], "x", 4])
+def test_looks_of_the_wrong_type(tmp_path, looks):
+    state = load(tmp_path, {"current": GOOD, "looks": looks})
+    assert (state.current, state.looks) == (FIRE, {})
+
+
+def test_damaged_current_does_not_lose_the_look_of_the_first_effect(tmp_path):
+    state = load(tmp_path, {"current": None, "looks": {"aurora": LOOK}})
+    assert state.current == LightSettings("aurora", ((1, 2, 3),), direction="left")
 
 
 @pytest.mark.parametrize("presets", [None, [], "x", 4])

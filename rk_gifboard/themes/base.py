@@ -32,11 +32,18 @@ class LoopTheme:
 
 
 def mix(a: Color, b: Color, amount: float) -> Color:
-    return tuple(round(x + (y - x) * amount) for x, y in zip(a, b, strict=True))
+    # Écrit en toutes lettres : l'éclairage l'appelle des milliers de fois par seconde.
+    (red, green, blue), (red2, green2, blue2) = a, b
+    return (
+        round(red + (red2 - red) * amount),
+        round(green + (green2 - green) * amount),
+        round(blue + (blue2 - blue) * amount),
+    )
 
 
 def dark(color: Color, amount: float) -> Color:
-    return mix((0, 0, 0), color, amount)
+    red, green, blue = color
+    return round(red * amount), round(green * amount), round(blue * amount)
 
 
 def _pattern() -> Image.Image:

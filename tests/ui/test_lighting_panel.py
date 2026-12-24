@@ -9,7 +9,7 @@ from rk_gifboard import messages
 from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.layout import KEYS
 from rk_gifboard.lighting.settings import LightSettings, Phase, render
-from rk_gifboard.lighting.store import LightingState, LightingStore
+from rk_gifboard.lighting.store import LightingState, LightingStore, Look
 from rk_gifboard.protocol.discovery import Status
 from rk_gifboard.ui import style
 from rk_gifboard.ui.keyboard_view import KeyboardView
@@ -168,6 +168,14 @@ def test_saved_speed_is_applied_at_opening(bench):
     assert bench.rate() == pytest.approx(2)
 
 
+def test_least_values_are_written(bench, panel):
+    bench.store.save(LightingState(replace(panel.settings(), speed=1, brightness=0), {}, False, False))
+    again = bench.open()
+    assert (again.speed_label.text(), again.brightness_label.text()) == ("1 %", "0 %")
+    again.speed.setValue(30)
+    assert again.speed_label.text() == "30 %"
+
+
 def test_each_change_is_announced_once(bench, panel):
     panel.speed.setValue(70)
     panel.brightness.setValue(20)
@@ -269,6 +277,32 @@ def test_everything_comes_back(bench, panel, qtbot):
     assert again.state.restore and again.restore_box.isChecked()
     assert again.presets.currentText() == "Averse"
     assert again.direction_buttons["left"].isChecked()
+
+
+def test_each_effect_keeps_its_look_after_closing(bench, panel):
+    panel.show()
+    bench.color = RED
+    for name in ("waves", "rain"):
+        panel.effect_buttons[name].click()
+        panel.color_buttons[0].click()
+        panel.direction_buttons["up"].click()
+    panel.effect_buttons["fire"].click()
+    panel.hide()
+
+    again = bench.open()
+    assert again.settings().effect == "fire"
+    for name in ("waves", "rain"):
+        again.effect_buttons[name].click()
+        assert again.settings().colors == (RED, *EFFECTS[name].colors[1:])
+        assert again.settings().direction == "up"
+    again.effect_buttons["plasma"].click()
+    assert again.settings().colors == EFFECTS["plasma"].colors
+
+
+def test_current_settings_win_over_the_saved_look(bench, panel):
+    old = {"aurora": Look((BLUE,), "left")}
+    bench.store.save(LightingState(panel.settings(), {}, False, False, old))
+    assert bench.open().settings().colors == EFFECTS["aurora"].colors
 
 
 def test_nothing_is_written_without_a_change(bench, panel):
@@ -411,6 +445,22 @@ def test_each_key_shows_its_own_color(view):
     for key in KEYS:
         color = image.pixelColor(view.to_widget(key.x + key.width / 2, key.y + key.height / 2).toPoint())
         assert (color.red() > 200) == bool(key.led % 2) and (color.blue() > 200) == (not key.led % 2)
+
+
+@pytest.mark.parametrize("ratio", [1.25, 1.5, 2.0])
+def test_drawing_follows_the_screen_scaling(view, ratio):
+    """Fenêtre déplacée vers un écran d'une autre échelle, sans changer de taille."""
+    before = view.grab().toImage()
+    view.devicePixelRatioF = lambda: ratio
+    view.show_colors([RED] * len(KEYS))
+    for key in (KEYS[0], KEYS[-1]):
+        assert pixel(view, key.x + 2, key.y + 2).red() > 200
+        assert pixel(view, key.x + key.width - 2, key.y + key.height - 2).red() > 200
+    for _ in range(2):  # le halo suit une image sur deux
+        view.show_colors([(0, 0, 0)] * len(KEYS))
+        view.grab()
+    x = view.to_widget(88, 47).toPoint()
+    assert view.grab().toImage().pixelColor(x) == before.pixelColor(x)
 
 
 def test_enter_is_l_shaped(view):

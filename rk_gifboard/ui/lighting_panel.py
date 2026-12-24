@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from .. import messages
 from ..lighting.effects import EFFECTS
 from ..lighting.settings import LightSettings, Phase, render
-from ..lighting.store import LightingStore, clean_name
+from ..lighting.store import LightingStore, Look, clean_name
 from ..media.animation import Color
 from . import style
 from .cards import plain_tooltip
@@ -33,8 +33,6 @@ from .keyboard_view import KeyboardView
 _PREVIEW_MS = 40  # même rythme que le clavier
 _SAVE_MS = 500
 _MAX_COLORS = 4
-# findText ignore les majuscules par défaut : « Soir » et « soir » sont deux préréglages.
-_EXACT = Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchCaseSensitive
 _DIRECTIONS = (
     ("left", "←", "Vers la gauche"),
     ("right", "→", "Vers la droite"),
@@ -145,10 +143,6 @@ class LightingPanel(QWidget):
         self._ask_name = ask_name
         self._choose_color = choose_color
         self.state = store.load()
-        # Couleurs et direction de chaque effet, retrouvées quand on y revient
-        self._looks: dict[str, tuple[tuple[Color, ...], str]] = {
-            name: (effect.colors, "down" if name == "rain" else "right") for name, effect in EFFECTS.items()
-        }
         self._preset = next((n for n, preset in self.state.presets.items() if preset == self.settings()), "")
 
         self._saver = QTimer(self, singleShot=True, interval=_SAVE_MS)
@@ -205,8 +199,8 @@ class LightingPanel(QWidget):
         directions.addStretch()
         self.direction_label = QLabel("Direction", objectName="muted")
 
-        self.speed, speed = self._slider("Vitesse", 1, "speed")
-        self.brightness, brightness = self._slider("Luminosité", 0, "brightness")
+        self.speed, self.speed_label, speed = self._slider("Vitesse", 1, "speed")
+        self.brightness, self.brightness_label, brightness = self._slider("Luminosité", 0, "brightness")
 
         self.presets = QComboBox(placeholderText="Choisir…", accessibleName="Préréglages")
         self.presets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -267,16 +261,15 @@ class LightingPanel(QWidget):
             buttons[value] = button
         return buttons
 
-    def _slider(self, name: str, least: int, field: str) -> tuple[QSlider, QHBoxLayout]:
+    def _slider(self, name: str, least: int, field: str) -> tuple[QSlider, QLabel, QHBoxLayout]:
         slider = QSlider(Qt.Orientation.Horizontal, minimum=least, maximum=100, accessibleName=name)
         value = QLabel(alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         value.setFixedWidth(46)
-        slider.valueChanged.connect(lambda number: value.setText(f"{number} %"))
         slider.valueChanged.connect(lambda number: self._change(**{field: number}))
         line = QHBoxLayout()
         line.addWidget(slider, 1)
         line.addWidget(value)
-        return slider, line
+        return slider, value, line
 
     # --- Réglages ---
 
@@ -298,7 +291,7 @@ class LightingPanel(QWidget):
     def _load(self) -> None:
         """Met la page et la vitesse des animations en accord avec les réglages."""
         settings, effect = self.settings(), EFFECTS[self.settings().effect]
-        self._looks[effect.id] = settings.colors, settings.direction
+        self.state.looks[effect.id] = Look(settings.colors, settings.direction)
         self._phase.set_speed(settings.speed)
         self.effect_buttons[effect.id].setChecked(True)
         for i, button in enumerate(self.color_buttons):
@@ -313,11 +306,15 @@ class LightingPanel(QWidget):
             widget.setEnabled(effect.uses_direction)
         self.speed.setValue(settings.speed)
         self.brightness.setValue(settings.brightness)
+        # Écrits ici : au minimum, un curseur neuf ne signale aucun changement.
+        self.speed_label.setText(f"{settings.speed} %")
+        self.brightness_label.setText(f"{settings.brightness} %")
         self._show_preset()
 
     def _set_effect(self, name: str) -> None:
-        colors, direction = self._looks[name]
-        self._change(effect=name, colors=colors, direction=direction)
+        first = Look(EFFECTS[name].colors, "down" if name == "rain" else "right")
+        look = self.state.looks.get(name, first)
+        self._change(effect=name, colors=look.colors, direction=look.direction)
 
     def _set_colors(self, colors: tuple[Color, ...]) -> None:
         self._change(colors=colors)
@@ -352,7 +349,7 @@ class LightingPanel(QWidget):
     def _show_preset(self) -> None:
         """Le nom n'est affiché que si les réglages sont encore ceux du préréglage."""
         exact = self.state.presets.get(self._preset) == self.settings()
-        self.presets.setCurrentIndex(self.presets.findText(self._preset, _EXACT) if exact else -1)
+        self.presets.setCurrentIndex(self.presets.findText(self._preset) if exact else -1)
         self.presets.setToolTip(plain_tooltip(self._preset) if exact else "")
         self.delete_button.setEnabled(exact)
 
