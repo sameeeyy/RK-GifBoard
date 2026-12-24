@@ -2,7 +2,8 @@
 
 Statut : les trois ajouts et leur ordre ont été validés par l'utilisateur le 2026-12-24, ainsi que le sans-fil si l'essai
 réussissait. Il a réussi le même jour. Construit en version 1.2.0 et essayé par l'utilisateur sur son clavier le
-2026-12-24, avec une liste de sept points : tout est bon, avec une demande d'ondes plus fluides, faite ensuite.
+2026-12-24, avec une liste de sept points : tout est bon. Ondes plus douces, luminosité du fond et dernier GIF envoyé,
+demandés après cet essai, ont été ajoutés puis validés par l'utilisateur le même jour : « tout est parfait ».
 Plan : [plan-eclairage-2.md](plan-eclairage-2.md).
 Complète [conception-eclairage.md](conception-eclairage.md), dont toutes les règles restent valables.
 
