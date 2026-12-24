@@ -23,6 +23,10 @@ class Look:
     direction: str
 
 
+def default_look(effect: str) -> Look:
+    return Look(EFFECTS[effect].colors, EFFECTS[effect].direction)
+
+
 @dataclass
 class LightingState:
     current: LightSettings
@@ -50,7 +54,7 @@ class LightingStore:
         if not isinstance(data, dict):
             data = {}
         looks = _looks(data.get("looks"))
-        first = looks.get("aurora") or Look(EFFECTS["aurora"].colors, "right")
+        first = looks.get("aurora") or default_look("aurora")
         return LightingState(
             current=_settings(data.get("current")) or LightSettings("aurora", first.colors, direction=first.direction),
             presets=_presets(data.get("presets")),

@@ -13,6 +13,7 @@ class Waves:
     id = "waves"
     name = "Vagues"
     colors = ((0, 60, 255), (0, 255, 200), (200, 0, 255))
+    direction = "right"
     uses_direction = True
 
     def draw(self, phase, colors, direction):

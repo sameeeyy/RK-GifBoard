@@ -18,6 +18,7 @@ class Fire:
     id = "fire"
     name = "Feu"
     colors = ((255, 20, 0), (255, 100, 0), (255, 210, 30))
+    direction = "right"
     uses_direction = False
 
     def draw(self, phase, colors, direction):

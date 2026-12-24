@@ -5,7 +5,7 @@ import pytest
 
 from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.settings import LightSettings
-from rk_gifboard.lighting.store import LightingState, LightingStore, Look, clean_name
+from rk_gifboard.lighting.store import LightingState, LightingStore, Look, clean_name, default_look
 
 FIRE = LightSettings("fire", ((255, 0, 0), (0, 0, 255)), 12, "up", 34)
 DEFAULT = LightSettings("aurora", EFFECTS["aurora"].colors)
@@ -110,6 +110,13 @@ def test_looks_of_the_wrong_type(tmp_path, looks):
 def test_damaged_current_does_not_lose_the_look_of_the_first_effect(tmp_path):
     state = load(tmp_path, {"current": None, "looks": {"aurora": LOOK}})
     assert state.current == LightSettings("aurora", ((1, 2, 3),), direction="left")
+
+
+def test_default_look_of_each_effect():
+    assert {name: default_look(name).direction for name in EFFECTS} == {
+        name: "down" if name == "rain" else "right" for name in EFFECTS
+    }
+    assert all(default_look(name).colors == effect.colors for name, effect in EFFECTS.items())
 
 
 @pytest.mark.parametrize("presets", [None, [], "x", 4])

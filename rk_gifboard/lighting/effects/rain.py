@@ -20,6 +20,7 @@ class Rain:
     id = "rain"
     name = "Pluie"
     colors = ((0, 90, 255), (0, 230, 255), (120, 40, 255))
+    direction = "down"
     uses_direction = True
 
     def draw(self, phase, colors, direction):

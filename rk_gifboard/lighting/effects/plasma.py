@@ -10,6 +10,7 @@ class Plasma:
     id = "plasma"
     name = "Plasma"
     colors = ((255, 0, 120), (110, 0, 255), (0, 200, 255))
+    direction = "right"
     uses_direction = False
 
     def draw(self, phase, colors, direction):

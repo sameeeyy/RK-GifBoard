@@ -27,7 +27,8 @@ PATHS: dict[str, tuple[tuple[float, float], ...]] = {
 class Effect(Protocol):
     id: str
     name: str
-    colors: tuple[Color, ...]
+    colors: tuple[Color, ...]  # d'origine
+    direction: str  # d'origine
     uses_direction: bool
 
     def draw(self, phase: float, colors: tuple[Color, ...], direction: str) -> list[Color]: ...

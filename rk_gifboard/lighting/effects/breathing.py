@@ -14,6 +14,7 @@ class Breathing:
     id = "breathing"
     name = "Respiration"
     colors = ((0, 200, 255), (130, 0, 255), (255, 0, 110))
+    direction = "right"
     uses_direction = False
 
     def draw(self, phase, colors, direction):

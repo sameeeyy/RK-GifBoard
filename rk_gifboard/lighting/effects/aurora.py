@@ -10,6 +10,7 @@ class Aurora:
     id = "aurora"
     name = "Aurore"
     colors = ((0, 255, 90), (0, 190, 255), (150, 0, 255))
+    direction = "right"
     uses_direction = True
 
     def draw(self, phase, colors, direction):
