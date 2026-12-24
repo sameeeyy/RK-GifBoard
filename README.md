@@ -61,7 +61,7 @@ Nothing is sent to the screen unless you click.
 
 **Settings:** one to four colours, speed, brightness, and direction for Aurora, Waves and Rain. Each effect remembers its own colours and direction. "Couleurs d'origine" (Original colours) brings back the colours it started with.
 
-**Presets:** "Enregistrer" (Save) keeps the effect and all its settings under a name, so you can choose it again later. "Supprimer" (Delete) removes the chosen preset, without asking. Tick "Rallumer à l'ouverture de l'application" (Turn on again when the application opens) to start the light as soon as you open the program. It is not ticked at first.
+**Presets:** "Enregistrer" (Save) keeps the effect and all its settings under a name, so you can choose it again later. If the name already belongs to another preset, the application asks before replacing it. "Supprimer" (Delete) removes the chosen preset, without asking. Tick "Rallumer à l'ouverture de l'application" (Turn on again when the application opens) to start the light as soon as you open the program. It is not ticked at first.
 
 ### Keep the application running
 

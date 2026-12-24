@@ -30,11 +30,13 @@ class Bench:
         self.suggested = []
         self.color = None
         self.proposed = []
+        self.answer = False
+        self.questions = []
         self.open()
 
     def open(self):
         self.phase = Phase(lambda: self.time)
-        self.panel = LightingPanel(self.store, self.phase, self.ask_name, self.choose_color)
+        self.panel = LightingPanel(self.store, self.phase, self.ask_name, self.choose_color, self.confirm)
         self.switched, self.changed = [], []
         self.panel.switched.connect(self.switched.append)
         self.panel.changed.connect(self.changed.append)
@@ -48,6 +50,10 @@ class Bench:
     def choose_color(self, color):
         self.proposed.append(color)
         return self.color
+
+    def confirm(self, title, text):
+        self.questions.append(text)
+        return self.answer
 
     def pick(self, name):
         """Choisit un préréglage dans la liste, comme à la souris."""
@@ -210,7 +216,7 @@ def test_preset_saved_applied_deleted(bench, panel):
     panel.brightness.setValue(5)
     bench.save_preset("Soirée <b>")
     assert bench.suggested[-1] == "Soirée <b>"
-    assert panel.state.presets == {"Soirée <b>": replace(fire, brightness=5)}
+    assert panel.state.presets == {"Soirée <b>": replace(fire, brightness=5)} and bench.questions == []
 
     panel.delete_button.click()
     assert panel.state.presets == {} and bench.preset_names() == []
@@ -235,10 +241,38 @@ def test_preset_of_another_effect_is_not_suggested(bench, panel):
     assert bench.suggested == ["", ""]
 
 
+def test_replacing_another_preset_asks_first(bench, panel):
+    bench.save_preset("Soir")
+    evening = panel.settings()
+    panel.speed.setValue(10)
+    bench.save_preset("Calme")
+    calm = panel.settings()
+
+    bench.save_preset("  Soir ")
+    assert len(bench.questions) == 1 and "« Soir »" in bench.questions[0]
+    assert panel.state.presets == {"Soir": evening, "Calme": calm}
+    assert panel.presets.currentText() == "Calme"
+
+    bench.answer = True
+    bench.save_preset("Soir")
+    assert panel.state.presets == {"Soir": calm, "Calme": calm} and len(bench.questions) == 2
+    assert panel.presets.currentText() == "Soir"
+
+
+def test_replacing_a_preset_no_longer_chosen_asks_first(bench, panel):
+    """Un autre effet a été choisi depuis : son nom n'est plus proposé, le reprendre est peut-être une erreur."""
+    bench.save_preset("Soir")
+    aurora = panel.settings()
+    panel.effect_buttons["fire"].click()
+    bench.save_preset("Soir")
+    assert len(bench.questions) == 1 and panel.state.presets == {"Soir": aurora}
+
+
 def test_names_differing_by_case_are_two_presets(bench, panel):
     bench.save_preset("Soir")
     bench.save_preset("soir")
     assert bench.preset_names() == ["Soir", "soir"] and panel.presets.currentText() == "soir"
+    assert bench.questions == []
 
 
 def test_twin_presets_stay_distinct(bench, panel):
@@ -362,6 +396,19 @@ def test_late_off_does_not_hide_a_running_light(bench, panel):
 def test_switching_off_removes_the_reason(panel):
     panel.set_on(True)
     panel.set_state("waiting", "absent")
+    panel.switch.click()
+    assert panel.status.text() == ""
+
+
+def test_unexpected_error_is_explained_until_the_light_is_switched_on_again(bench, panel, qtbot):
+    panel.set_on(True)
+    panel.set_state("off", "error")
+    assert not panel.is_on()
+    assert panel.status.text() == "L'éclairage s'est arrêté à cause d'une erreur imprévue. Rallumez-le."
+    panel.show()
+    panel.speed.setValue(20)
+    panel.hide()
+    assert panel.status.text() == messages.LIGHTING_ERROR
     panel.switch.click()
     assert panel.status.text() == ""
 
@@ -504,8 +551,8 @@ def test_nothing_overflows_in_the_smallest_window(bench, panel):
     panel.resize(max(830, panel.minimumSizeHint().width()), 560)
     panel.show()
     panel.set_on(True)
-    for reason in messages.LIGHTING:
-        panel.set_state("waiting", reason)
+    for state, reason in (*(("waiting", reason) for reason in messages.LIGHTING), ("off", "error")):
+        panel.set_state(state, reason)
         assert panel.minimumSizeHint().height() <= 560
         for child in panel.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
             assert child.isHidden() or panel.rect().contains(child.geometry()), child

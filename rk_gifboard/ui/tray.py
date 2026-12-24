@@ -48,6 +48,10 @@ class Tray(QObject):
             "Envoi au clavier", text, QSystemTrayIcon.MessageIcon.Warning if failed else self._icon.icon()
         )
 
+    def light_stopped(self, text: str) -> None:
+        """Éclairage arrêté sans que l'utilisateur l'ait demandé, quand la fenêtre n'est pas là pour le dire."""
+        self._icon.showMessage("Éclairage arrêté", text, QSystemTrayIcon.MessageIcon.Warning)
+
     def remove(self) -> None:
         self._icon.hide()
 

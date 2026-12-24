@@ -22,6 +22,7 @@ _ANSWER = b"ok\n"
 
 class SingleWindow(QObject):
     show_wanted = Signal(str)  # fichier à ouvrir, ou texte vide
+    network_file_refused = Signal()  # juste après `show_wanted`
 
     def __init__(self, name: str, parent: QObject | None = None):
         super().__init__(parent)
@@ -87,11 +88,13 @@ class SingleWindow(QObject):
             if socket.bytesAvailable() >= _LIMIT:
                 socket.abort()
             return
-        message = bytes(socket.readLine())
+        path = _path(bytes(socket.readLine()))
         socket.readyRead.disconnect()  # un seul message par connexion
         socket.write(_ANSWER)
         socket.flush()
-        self.show_wanted.emit(_checked_file(message))
+        self.show_wanted.emit(_checked_file(path))
+        if _on_network(path):
+            self.network_file_refused.emit()
 
 
 def _ask(name: str, message: bytes, deadline: float) -> bool:
@@ -115,12 +118,21 @@ def _ask(name: str, message: bytes, deadline: float) -> bool:
         socket.abort()
 
 
-def _checked_file(message: bytes) -> str:
-    """Le chemin reçu s'il désigne un fichier existant d'un disque du PC, sinon un texte vide."""
+def _path(message: bytes) -> str:
+    """Le chemin reçu, ou un texte vide s'il est illisible."""
     try:
-        text = message.decode("utf-8").removesuffix("\n")
+        return message.decode("utf-8").removesuffix("\n")
     except UnicodeDecodeError:
         return ""
+
+
+def _on_network(text: str) -> bool:
+    """D'après son écriture seulement : \\\\serveur\\… ou \\\\?\\UNC\\serveur\\…"""
+    return re.match(r"\\\\([^\\?.]|\?\\UNC\\)", text.replace("/", "\\"), re.IGNORECASE) is not None
+
+
+def _checked_file(text: str) -> str:
+    """Le chemin reçu s'il désigne un fichier existant d'un disque du PC, sinon un texte vide."""
     if not text:
         return ""
     # Une lettre de lecteur est exigée : ouvrir un chemin réseau enverrait l'identité de l'utilisateur à un serveur.

@@ -25,6 +25,8 @@ def first(qtbot, name):
     first = SingleWindow(name)
     first.shown = []
     first.show_wanted.connect(first.shown.append)
+    first.refused = []
+    first.network_file_refused.connect(lambda: first.refused.append(1))
     assert first.claim(None)
     yield first
     first.close()
@@ -80,7 +82,7 @@ def test_file_dropped_on_the_icon_opens_in_the_first_window(qtbot, name, first, 
     file.write_bytes(b"x")
     assert claim_elsewhere(qtbot, name, str(file)) is False
     assert claim_elsewhere(qtbot, name, file.name, folder=tmp_path) is False
-    assert [Path(shown) for shown in first.shown] == [file, file]
+    assert [Path(shown) for shown in first.shown] == [file, file] and first.refused == []
 
 
 @pytest.mark.parametrize(
@@ -101,6 +103,32 @@ def test_file_dropped_on_the_icon_opens_in_the_first_window(qtbot, name, first, 
 def test_anything_but_an_existing_local_file_is_not_opened(qtbot, name, first, message):
     assert send_raw(qtbot, first._name, message) == b"ok\n"
     assert first.shown == [""]
+
+
+@pytest.mark.parametrize(
+    "path, network",
+    [
+        ("\\\\serveur\\partage\\été.gif", True),
+        ("//serveur/partage/a.gif", True),
+        ("\\\\?\\UNC\\serveur\\partage\\a.gif", True),
+        ("\\\\?\\C:\\Windows\\win.ini", False),
+        ("\\\\.\\pipe\\x", False),
+        ("C:\\absent\\rien.gif", False),
+        ("", False),
+    ],
+)
+def test_a_network_file_is_refused_aloud_and_never_touched(qtbot, first, monkeypatch, path, network):
+    touched = []
+
+    class Watched(type(Path())):
+        def is_file(self):
+            touched.append(str(self))
+            return False
+
+    monkeypatch.setattr(single_window, "Path", Watched)
+    assert send_raw(qtbot, first._name, f"{path}\n".encode()) == b"ok\n"
+    assert first.shown == [""] and first.refused == [1] * network
+    assert touched == ([path] if path.startswith("C:") else [])
 
 
 def test_oversized_message_is_cut_off(qtbot, name, first):
@@ -287,6 +315,62 @@ def test_two_real_launches(launch, tmp_path):
     assert list((tmp_path / "deux").iterdir()) == []  # ni réglage ni journal
     assert first.wait(60) == 0
     assert first.stdout.read().splitlines() == ["fichier a.gif", "montrée True", "fils []"]
+
+
+_TELL_THEN_QUIT = """
+def prepare(window):
+    refused = window.refuse_network_file
+    window.refuse_network_file = lambda: (refused(), say(window.isVisible(), window.message_label.text()), window.quit())
+    QTimer.singleShot(0, lambda: say("prête"))
+"""
+
+
+def test_network_file_from_a_real_second_launch_is_refused_aloud(launch):
+    first = launch("un", _TELL_THEN_QUIT)
+    assert first.stdout.readline().strip() == "prête"
+    second = launch("deux", "", r"\\serveur.invalid\partage\a.gif")
+    assert second.wait(60) == 0 and "ouverte" not in second.stdout.read()
+    assert first.wait(60) == 0
+    assert first.stdout.read().splitlines() == [
+        "True Ce fichier est sur le réseau : ouvrez-le depuis la fenêtre.",
+        "fils []",
+    ]
+
+
+_HIDDEN = """
+from PySide6.QtWidgets import QWidget
+
+def prepare(window):
+    window.tray.available = lambda: True
+    window.lighting_panel.set_on(True)
+    timer, goal = QTimer(window, interval=10), []
+
+    def look():
+        light = window.lighting._engine._transport
+        if light is None or not light.count:
+            return
+        if not goal:
+            window.close()
+            say("cachée", not window.isVisible())
+            # Se cacher ne suffit pas à quitter, mais fermer une autre fenêtre, sans parent, le ferait.
+            other = QWidget()
+            other.show()
+            say("autre fermée", other.close())
+            goal.append(light.count + 10)
+        elif light.count >= goal[0]:
+            timer.stop()
+            say("toujours là")
+            window.quit()
+
+    timer.timeout.connect(look)
+    timer.start()
+"""
+
+
+def test_the_program_stays_alive_while_its_window_is_hidden(launch):
+    program = launch("un", _HIDDEN)
+    assert program.wait(60) == 0
+    assert program.stdout.read().splitlines() == ["cachée True", "autre fermée True", "toujours là", "fils []"]
 
 
 _CLOSING = """

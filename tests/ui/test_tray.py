@@ -68,3 +68,10 @@ def test_explanation_says_it_continues_and_where_the_icon_is(tray, monkeypatch):
     tray.explain()
     title, text = shown[0]
     assert "continue" in title and "horloge" in text and "quitter" in text
+
+
+def test_a_stopped_light_is_a_warning(tray, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QSystemTrayIcon, "showMessage", lambda self, *message: shown.append(message))
+    tray.light_stopped("Raison")
+    assert shown == [("Éclairage arrêté", "Raison", QSystemTrayIcon.MessageIcon.Warning)]

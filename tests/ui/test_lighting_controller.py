@@ -11,6 +11,7 @@ from rk_gifboard.ui.lighting_controller import LightingController
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 WAVES = LightSettings("waves", ((255, 0, 0), (0, 0, 255)))
 ON, OFF, PAUSED, RK_RUNNING = ("on", ""), ("off", ""), ("paused", ""), ("waiting", "rk_running")
+FAILED = ("off", "error")
 
 
 class Bench:
@@ -170,8 +171,8 @@ def test_unexpected_error_switches_off(bench):
 
     bench.make = Broken
     bench.lighting.start(WAVES)
-    bench.until_state(OFF)
-    assert len(bench.keyboards) == 1
+    bench.until_state(FAILED)
+    assert len(bench.keyboards) == 1 and bench.states == [FAILED]
 
 
 def test_nothing_starts_after_close(bench):

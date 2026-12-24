@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from .. import messages
 from ..lighting.effects import EFFECTS
 from ..lighting.settings import LightSettings, Phase, render
-from ..lighting.store import LightingStore, Look, clean_name
+from ..lighting.store import LightingStore, Look, clean_name, default_look
 from ..media.animation import Color
 from . import style
 from .cards import plain_tooltip
@@ -136,12 +136,14 @@ class LightingPanel(QWidget):
         phase: Phase,
         ask_name: Callable[[str], str],  # nom proposé -> nom choisi, vide si annulé
         choose_color: Callable[[Color], Color | None],  # couleur actuelle -> couleur choisie, None si annulé
+        confirm: Callable[[str, str], bool],  # titre et question -> oui ou non
     ):
         super().__init__()
         self._store = store
         self._phase = phase
         self._ask_name = ask_name
         self._choose_color = choose_color
+        self._confirm = confirm
         self.state = store.load()
         self._preset = next((n for n, preset in self.state.presets.items() if preset == self.settings()), "")
 
@@ -312,8 +314,7 @@ class LightingPanel(QWidget):
         self._show_preset()
 
     def _set_effect(self, name: str) -> None:
-        first = Look(EFFECTS[name].colors, "down" if name == "rain" else "right")
-        look = self.state.looks.get(name, first)
+        look = self.state.looks.get(name) or default_look(name)
         self._change(effect=name, colors=look.colors, direction=look.direction)
 
     def _set_colors(self, colors: tuple[Color, ...]) -> None:
@@ -368,11 +369,19 @@ class LightingPanel(QWidget):
 
     def _save_preset(self) -> None:
         last = self.state.presets.get(self._preset)
-        name = clean_name(self._ask_name(self._preset if last and last.effect == self.settings().effect else ""))
-        if name:
-            self.state.presets[name] = self.settings()
-            self._preset = name
-            self._update_presets()
+        suggested = self._preset if last and last.effect == self.settings().effect else ""
+        name = clean_name(self._ask_name(suggested))
+        if not name:
+            return
+        if (
+            name in self.state.presets
+            and name != suggested
+            and not self._confirm("Nom déjà pris", f"Le préréglage « {name} » existe déjà. Le remplacer ?")
+        ):
+            return
+        self.state.presets[name] = self.settings()
+        self._preset = name
+        self._update_presets()
 
     def _delete_preset(self) -> None:
         del self.state.presets[self._preset]
@@ -402,8 +411,10 @@ class LightingPanel(QWidget):
         with QSignalBlocker(self.switch):
             # Dans les deux sens : l'« off » d'un arrêt peut arriver après que l'utilisateur a rallumé.
             self.switch.setChecked(state != "off")
-        key = reason if state == "waiting" else state
-        self.status.setText(messages.LIGHTING[key] if state in ("waiting", "paused") else "")
+        if state in ("waiting", "paused"):
+            self.status.setText(messages.LIGHTING[reason or state])
+        else:
+            self.status.setText(messages.LIGHTING_ERROR if reason == "error" else "")
 
     # --- Aperçu ---
 

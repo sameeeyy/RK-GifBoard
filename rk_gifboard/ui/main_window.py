@@ -126,6 +126,7 @@ class MainWindow(QMainWindow):
             lighting.phase,
             ask_name or partial(self._ask_text, "Enregistrer un préréglage", "Nom du préréglage", "Enregistrer"),
             choose_color or self._ask_color,
+            self._confirm,
         )
         self.animation: Animation | None = None
         self.clip: Clip | None = None
@@ -171,6 +172,7 @@ class MainWindow(QMainWindow):
         self.lighting_panel.switched.connect(self._on_light_switched)
         self.lighting_panel.changed.connect(lighting.update)
         lighting.state_changed.connect(self.lighting_panel.set_state)
+        lighting.state_changed.connect(self._tell_light_error)
         if tray:
             tray.open_wanted.connect(self.show_front)
             tray.switch_wanted.connect(self._switch_light)
@@ -634,9 +636,12 @@ class MainWindow(QMainWindow):
 
     def _tell_without_window(self, text: str, failed: bool) -> None:
         """Le résultat d'un envoi, jamais celui d'une mise à l'heure, va à l'icône si la fenêtre ne se voit pas."""
-        unseen = self.isMinimized() or not self.isVisible()
-        if self.tray and unseen and self._sent_digest is not None and not self._closing:
+        if self._only_icon_seen() and self._sent_digest is not None:
             self.tray.report(text, failed)
+
+    def _only_icon_seen(self) -> bool:
+        unseen = self.isMinimized() or not self.isVisible()
+        return self.tray is not None and unseen and not self._closing
 
     def _after_send(self) -> None:
         self._sent_digest = None
@@ -659,6 +664,10 @@ class MainWindow(QMainWindow):
     def _show_light_in_tray(self) -> None:
         self.tray.set_on(self.lighting_panel.is_on())
 
+    def _tell_light_error(self, state: str, reason: str) -> None:
+        if reason == "error" and self._only_icon_seen():
+            self.tray.light_stopped(messages.LIGHTING_ERROR)
+
     def _ask_color(self, color: Color) -> Color | None:
         chosen = QColorDialog.getColor(QColor(*color), self, "Choisir une couleur")
         return (chosen.red(), chosen.green(), chosen.blue()) if chosen.isValid() else None
@@ -674,6 +683,7 @@ class MainWindow(QMainWindow):
 
     def _ask(self, title: str, text: str) -> bool:
         box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)  # un nom choisi par l'utilisateur peut contenir « <b> »
         yes = box.addButton("Oui", QMessageBox.ButtonRole.YesRole)
         no = box.addButton("Non", QMessageBox.ButtonRole.NoRole)
         box.setDefaultButton(no)
@@ -697,6 +707,10 @@ class MainWindow(QMainWindow):
         self.show_front()
         if file and not self._closing:
             self.open_file(Path(file))
+
+    def refuse_network_file(self) -> None:
+        """Un second lancement a transmis un fichier que l'on n'ouvre pas sans un choix fait dans la fenêtre."""
+        self._say(messages.NETWORK_FILE, "bad")
 
     def quit(self) -> None:
         """Ferme pour de bon, même éclairage allumé."""

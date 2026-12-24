@@ -128,6 +128,7 @@ def main(simulation: bool = False, file: str | None = None) -> int:
     # Après closeEvent : quit() demande lui aussi à la fenêtre de se fermer.
     window.closed.connect(app.quit, Qt.ConnectionType.QueuedConnection)
     single.show_wanted.connect(window.open_again)
+    single.network_file_refused.connect(window.refuse_network_file)
     app.commitDataRequest.connect(window.end_session)
     window.resize(1140, 820)
     window.show()

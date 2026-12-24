@@ -1,9 +1,11 @@
 import logging
 import time
 from threading import Condition, Event, Thread
+from types import SimpleNamespace
 
 import pytest
 
+from rk_gifboard.lighting import engine as engine_module
 from rk_gifboard.lighting.engine import LightingEngine
 from rk_gifboard.lighting.layout import KEYS
 from rk_gifboard.lighting.settings import LightSettings, Phase, render
@@ -17,6 +19,7 @@ ABSENT = Selection("absent", None)
 WAVES = LightSettings("waves", ((255, 0, 0), (0, 0, 255)))
 BLACK = LightSettings("waves", ((255, 0, 0), (0, 0, 255)), brightness=0)
 ON, OFF, PAUSED = ("on", ""), ("off", ""), ("paused", "")
+FAILED = ("off", "error")
 
 
 def packet(settings):
@@ -433,19 +436,72 @@ def test_slow_keyboard_never_queues(bench):
     assert writes[23][0] - writes[4][0] > 0.55
 
 
+@pytest.mark.parametrize(
+    "write_s, starts",
+    [
+        (0.0, [0.0, 0.040, 0.080, 0.120]),
+        (0.0166, [0.0, 0.040, 0.080, 0.120]),  # écriture mesurée sur le vrai clavier : 25 images/s
+        (0.030, [0.0, 0.048, 0.096, 0.144]),  # trop lente : 18 ms de pause quand même, sans rattrapage
+    ],
+)
+def test_rhythm(monkeypatch, write_s, starts):
+    """Sans fil ni attente réelle : seule l'horloge simulée avance."""
+    now, begun = [1000.0], []
+
+    class Slow(LatestTransport):
+        def send(self, report):
+            begun.append(now[0] - 1000)
+            super().send(report)
+            now[0] += write_s
+
+    def sleep(delay):
+        assert 0 < delay <= 0.040001
+        now[0] += delay
+
+    monkeypatch.setattr(engine_module, "time", SimpleNamespace(sleep=sleep))
+    engine = LightingEngine(
+        lambda: READY, lambda device: Slow(), lambda *state: None, Phase(clock=lambda: 0.0), clock=lambda: now[0]
+    )
+    engine._settings, engine._wanted = WAVES, True
+    for _ in range(20):
+        if len(begun) < len(starts):
+            engine._step()
+    assert begun == pytest.approx(starts)
+
+
 def test_unexpected_error_is_logged_and_closes(bench, caplog):
     def broken():
         raise RuntimeError("panne à l'ouverture")
 
     bench.on_open = broken
     bench.engine.start(WAVES)
-    bench.until_state(OFF)
+    bench.until_state(FAILED)
     assert "panne à l'ouverture" in caplog.text
     assert bench.engine.release(0) is True
     bench.engine.resume()
     bench.on_open = lambda: None
     bench.engine.start(WAVES)
     bench.until_state(ON)
+    assert bench.states == [FAILED, ON]
+    bench.engine.stop()
+    bench.until_state(OFF)  # un arrêt demandé ne garde pas la raison d'avant
+
+
+def test_unexpected_error_after_a_stop_gives_no_reason(bench, caplog):
+    gate = Gate()
+
+    def broken_search():
+        gate()
+        raise RuntimeError("panne pendant la recherche")
+
+    bench.engine._device_source = broken_search
+    bench.engine.start(WAVES)
+    assert gate.reached.wait(10)
+    bench.engine.stop()
+    gate.opened.set()
+    bench.until_state(OFF)
+    bench.engine.close()
+    assert bench.states == [OFF] and "panne pendant la recherche" in caplog.text
 
 
 def test_unexpected_error_while_sending_closes(bench, caplog):
@@ -454,10 +510,11 @@ def test_unexpected_error_while_sending_closes(bench, caplog):
 
     bench.on_send = broken
     bench.engine.start(WAVES)
-    bench.until_state(OFF)
+    bench.until_state(FAILED)
     assert bench.keyboards[0].closed
     assert "panne à l'envoi" in caplog.text
     bench.never(lambda: len(bench.keyboards) > 1)
+    assert bench.states == [FAILED]  # la raison n'est pas remplacée ensuite par un arrêt ordinaire
 
 
 def test_error_while_closing_is_logged(caplog):

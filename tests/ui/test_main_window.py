@@ -42,7 +42,7 @@ class FakeTray(QObject):
     def __init__(self, usable=True):
         super().__init__()
         self.usable, self.on, self.explained, self.removed = usable, False, 0, False
-        self.reports = []
+        self.reports, self.light_errors = [], []
 
     def available(self):
         return self.usable and not self.removed
@@ -55,6 +55,9 @@ class FakeTray(QObject):
 
     def report(self, text, failed):
         self.reports.append((text, failed))
+
+    def light_stopped(self, text):
+        self.light_errors.append(text)
 
     def remove(self):
         self.removed = True
@@ -530,6 +533,23 @@ def test_page_dialogs_come_from_the_window(bench):
     assert list(panel.state.presets) == ["Mon aurore"]
 
 
+def test_replacing_a_preset_uses_the_window_question(bench):
+    panel = bench.window.lighting_panel
+    bench.name = "Soir"
+    panel.save_button.click()
+    panel.effect_buttons["fire"].click()
+    bench.answer = False
+    panel.save_button.click()
+    assert len(bench.questions) == 1 and panel.state.presets["Soir"].effect == "aurora"
+
+
+def test_questions_are_never_read_as_markup(bench, monkeypatch):
+    seen = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: seen.append(box.textFormat()))
+    assert bench.window._ask("Titre", "« <b>Soir</b> »") is False
+    assert seen == [Qt.TextFormat.PlainText]
+
+
 def bare_footer(window):
     """La barre du bas ne montre que le message."""
     others = (window.summary_label, window.reason_label, window.count_label, window.send_button)
@@ -817,6 +837,41 @@ def test_tray_follows_a_light_stopped_by_an_error(tray_bench):
     assert not tray_bench.window.lighting_panel.is_on()
 
 
+@pytest.mark.parametrize("state", ["hidden", "minimized", "visible"])
+def test_light_stopped_by_an_error_is_told_by_the_icon_only_without_the_window(tray_bench, state):
+    bench, panel = tray_bench, tray_bench.window.lighting_panel
+
+    def broken(report):
+        raise RuntimeError("imprévu")
+
+    bench.turn_on()
+    if state == "hidden":
+        bench.window.close()
+    elif state == "minimized":
+        bench.window.showMinimized()
+    bench.lights[-1].send = broken
+    bench.qtbot.waitUntil(lambda: not panel.is_on())
+    text = "L'éclairage s'est arrêté à cause d'une erreur imprévue. Rallumez-le."
+    assert panel.status.text() == text
+    assert bench.tray.light_errors == ([] if state == "visible" else [text])
+    assert bench.tray.reports == [] and bench.closed == 0
+
+
+def test_light_switched_off_is_not_told_as_an_error(tray_bench):
+    tray_bench.turn_on()
+    tray_bench.window.close()
+    tray_bench.tray.switch_wanted.emit()
+    tray_bench.qtbot.waitUntil(lambda: tray_bench.lighting._state == ("off", ""))
+    assert tray_bench.tray.light_errors == []
+
+
+def test_light_error_without_an_icon_is_only_written_on_the_page(bench):
+    bench.turn_on()
+    bench.window.showMinimized()
+    bench.lighting._engine._give_up()
+    bench.qtbot.waitUntil(lambda: bench.window.lighting_panel.status.text() != "")
+
+
 def test_tray_shows_a_light_restored_at_launch(tray_bench):
     tray_bench.window.lighting_panel.restore_box.setChecked(True)
     tray_bench.window.close()
@@ -1082,6 +1137,13 @@ def test_file_from_a_second_launch_opens_in_the_hidden_window(tray_bench, tmp_pa
     assert bench.window.isVisible()
     bench.qtbot.waitUntil(lambda: bench.window.clip is not None)
     assert bench.window.animation.name.startswith("vert") and bench.opened == []
+
+
+def test_a_network_file_from_a_second_launch_is_refused_with_a_message(tray_bench):
+    window = tray_bench.window
+    window.refuse_network_file()
+    assert window.message_label.text() == "Ce fichier est sur le réseau : ouvrez-le depuis la fenêtre."
+    assert not window.message_label.isHidden() and window.animation is None
 
 
 def test_second_launch_without_a_file_keeps_the_current_animation(tray_bench):

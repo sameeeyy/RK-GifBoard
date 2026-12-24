@@ -16,12 +16,13 @@ log = logging.getLogger(__name__)
 
 _PERIOD_S = 0.04  # 25 images/s
 _GAP_S = 0.018  # pause laissée au clavier après chaque écriture, comme le logiciel RK
-_RESUME_S = 1.0  # délai avant de réécrire après un envoi à l'écran
+_RESUME_S = 1.0  # délai avant de réécrire après tout envoi au clavier, mise à l'heure comprise
 _STOP_S = 2.0  # attente maximale d'une écriture bloquée
 
 State = tuple[str, str]
 _ON: State = ("on", "")
 _OFF: State = ("off", "")
+_FAILED: State = ("off", "error")
 _PAUSED: State = ("paused", "")
 _RK_RUNNING: State = ("waiting", "rk_running")
 
@@ -54,6 +55,7 @@ class LightingEngine:
         self._thread: Thread | None = None
         self._settings: LightSettings | None = None
         self._wanted = False
+        self._off = _OFF  # ce qu'il faut annoncer tant que `_wanted` est faux
         self._paused = False
         self._rk_running = False
         self._closing = False
@@ -81,6 +83,7 @@ class LightingEngine:
             self._settings = settings
             if not self._wanted:
                 self._wanted = True
+                self._off = _OFF
                 self._retry_at = -math.inf
             if self._thread is None:
                 thread = Thread(target=self._run, name="eclairage", daemon=True)
@@ -148,7 +151,7 @@ class LightingEngine:
     def _blocked(self) -> State | None:
         """Ce qui interdit d'éclairer, ou None. À appeler avec le verrou."""
         if not self._wanted:
-            return _OFF
+            return self._off
         if self._paused:
             return _PAUSED
         if self._rk_running:
@@ -239,13 +242,16 @@ class LightingEngine:
 
     def _give_up(self) -> None:
         with self._changed:
-            self._wanted = False
+            if self._wanted:  # sinon l'utilisateur avait déjà éteint
+                self._wanted = False
+                self._off = _FAILED
+            off = self._off
         if self._transport is not None:
             self._close_transport()
         elif self._held:
             self._set_free()
         # Annoncé même si « on » ne l'a jamais été : sinon la page se croirait allumée.
-        self._report(_OFF, force=True)
+        self._report(off, force=True)
 
     def _close_transport(self) -> None:
         transport, self._transport = self._transport, None
