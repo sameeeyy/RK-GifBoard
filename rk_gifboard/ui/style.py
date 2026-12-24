@@ -54,6 +54,15 @@ QPushButton#nav:hover {{ background: {PANEL}; }}
 QPushButton#nav:checked {{ background: {RAISED}; }}
 QPushButton#nav:focus {{ border-color: {AMBER}; }}
 
+QPushButton#choice {{ background: {PANEL}; border: 2px solid {PANEL}; padding: 6px 12px; }}
+QPushButton#choice:hover {{ border-color: {LINE}; }}
+QPushButton#choice:checked {{ background: {TEXT}; border-color: {TEXT}; color: {INK}; }}
+QPushButton#choice:focus {{ border-color: {AMBER}; }}
+QPushButton#choice:disabled {{ background: {INK}; border-color: {PANEL}; color: #857E9A; }}
+QPushButton#choice:checked:disabled {{ background: {PANEL}; }}
+QPushButton#small {{ padding: 0; font-size: 18px; }}
+QLabel#muted:disabled {{ color: #857E9A; }}
+
 QTabWidget::pane {{ border: none; background: {PANEL}; border-radius: 6px; border-top-left-radius: 0; }}
 QTabWidget > QWidget {{ background: transparent; }}
 QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 9px 16px; border-radius: 6px 6px 0 0; }}
@@ -66,6 +75,11 @@ QSlider::sub-page:horizontal {{ background: {MUTED}; border-radius: 2px; }}
 QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: {TEXT}; }}
 QSlider::handle:horizontal:focus {{ background: {AMBER}; }}
 QSlider::handle:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {LINE}; }}
+
+QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; background: {INK}; border: 1px solid {MUTED}; border-radius: 4px; }}
+QCheckBox::indicator:checked {{ background: {TEXT}; border-color: {TEXT}; }}
+QCheckBox::indicator:focus {{ border: 2px solid {AMBER}; width: 14px; height: 14px; }}
 
 QLineEdit, QComboBox, QSpinBox {{ background: {INK}; border: 1px solid {LINE}; border-radius: 6px; padding: 6px 10px; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {AMBER}; }}

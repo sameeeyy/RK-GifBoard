@@ -14,6 +14,17 @@ FAILURES = {
     "internal": "Une erreur imprévue a arrêté l'envoi. Débranchez puis rebranchez le clavier avant de réessayer.",
 }
 
+# Pourquoi l'éclairage allumé n'anime pas les touches. Le moteur réessaie seul.
+LIGHTING = {
+    "rk_running": "Le logiciel RK est ouvert. Fermez-le et l'animation démarrera.",
+    "unknown_version": "Version du clavier jamais essayée : l'animation est refusée.",
+    "wireless_only": "Clavier vu en sans fil seulement. Branchez le câble USB.",
+    "absent": "Clavier non trouvé. Branchez le S98 avec son câble USB.",
+    "unsupported": "L'appareil branché n'est pas pris en charge.",
+    "open": "Clavier inaccessible : débranché, ou pris par un autre programme.",
+    "paused": "En pause pendant l'envoi à l'écran.",
+}
+
 
 def describe(selection: Selection) -> str:
     match selection.status:

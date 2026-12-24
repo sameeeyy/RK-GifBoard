@@ -1,0 +1,122 @@
+import json
+import os
+
+import pytest
+
+from rk_gifboard.lighting.effects import EFFECTS
+from rk_gifboard.lighting.settings import LightSettings
+from rk_gifboard.lighting.store import LightingState, LightingStore, clean_name
+
+FIRE = LightSettings("fire", ((255, 0, 0), (0, 0, 255)), 12, "up", 34)
+DEFAULT = LightSettings("aurora", EFFECTS["aurora"].colors)
+GOOD = {"effect": "fire", "colors": [[255, 0, 0], [0, 0, 255]], "speed": 12, "direction": "up", "brightness": 34}
+
+
+@pytest.fixture
+def store(tmp_path):
+    return LightingStore(tmp_path / "data" / "lighting.json")
+
+
+def load(tmp_path, content):
+    path = tmp_path / "lighting.json"
+    path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+    return LightingStore(path).load()
+
+
+def test_first_launch(store):
+    assert store.load() == LightingState(DEFAULT, {}, restore=False, tray_explained=False)
+
+
+def test_round_trip(store):
+    state = LightingState(FIRE, {"Été <b>": FIRE, "Calme": DEFAULT}, restore=True, tray_explained=True)
+    store.save(state)
+    assert store.load() == state
+    assert list(store.load().presets) == ["Été <b>", "Calme"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "{", "[]", "null", "3", '{"current": {"effect": "disparu"}}', "[" * 100_000, "9" * 5000, "\ufeff{}"],
+    ids=["vide", "coupé", "liste", "null", "nombre", "effet", "profond", "géant", "bom"],
+)
+def test_damaged_file_gives_defaults(tmp_path, text):
+    assert load(tmp_path, text) == LightingState(DEFAULT, {}, restore=False, tray_explained=False)
+
+
+def test_unreadable_bytes_give_defaults(tmp_path):
+    path = tmp_path / "lighting.json"
+    path.write_bytes(b"\xff\xfe\x00{")
+    assert LightingStore(path).load().current == DEFAULT
+
+
+BAD = [
+    ("effect", ["disparu", None, 3, [], {}]),
+    (
+        "colors",
+        [None, "rouge", 5, [], [[1, 2]], [[0, 0, 256]], [[-1, 0, 0]], [[1.5, 0, 0]], [[True, 0, 0]], [[0] * 3] * 5],
+    ),
+    ("speed", [None, "50", 50.5, True, 0, 101, [], float("nan"), 10**30]),
+    ("direction", ["diagonale", None, 1, [], {}]),
+    ("brightness", [None, "80", 80.0, False, -1, 101, {}]),
+]
+
+
+@pytest.mark.parametrize("field, value", [(field, value) for field, values in BAD for value in values])
+def test_bad_value_never_raises_nor_enters(tmp_path, field, value):
+    state = load(tmp_path, {"current": GOOD | {field: value}, "presets": {"a": GOOD | {field: value}, "b": GOOD}})
+    assert state.current == DEFAULT
+    assert state.presets == {"b": FIRE}
+
+
+@pytest.mark.parametrize("field", GOOD)
+def test_missing_field(tmp_path, field):
+    partial = {name: value for name, value in GOOD.items() if name != field}
+    assert load(tmp_path, {"current": partial}).current == DEFAULT
+
+
+def test_one_bad_preset_does_not_lose_the_others(tmp_path):
+    presets = {"un": GOOD, "deux": None, "trois": [1], "quatre": "x", "cinq": {}, "six": GOOD}
+    state = load(tmp_path, {"current": GOOD, "presets": presets, "restore": True})
+    assert (state.current, state.restore) == (FIRE, True)
+    assert state.presets == {"un": FIRE, "six": FIRE}
+
+
+@pytest.mark.parametrize("presets", [None, [], "x", 4])
+def test_presets_of_the_wrong_type(tmp_path, presets):
+    state = load(tmp_path, {"current": GOOD, "presets": presets})
+    assert (state.current, state.presets) == (FIRE, {})
+
+
+@pytest.mark.parametrize("value", [None, 1, "true", [], {}])
+def test_only_true_ticks_a_box(tmp_path, value):
+    state = load(tmp_path, {"restore": value, "tray_explained": value})
+    assert (state.restore, state.tray_explained) == (False, False)
+
+
+def test_preset_names_from_the_file_follow_the_same_rules(tmp_path):
+    state = load(tmp_path, {"presets": {"  a  ": GOOD, "   ": GOOD, "é" * 60: GOOD, "\ud800": GOOD}})
+    assert list(state.presets) == ["a", "é" * 40]
+
+
+def test_clean_name():
+    assert clean_name("  Mon aurore ") == "Mon aurore"
+    assert clean_name("a" * 39 + " bcd") == "a" * 39
+    assert clean_name(" \t") == ""
+
+
+def test_failed_save_is_logged_and_keeps_the_old_file(store, monkeypatch, caplog):
+    store.save(LightingState(FIRE, {}, restore=False, tray_explained=False))
+
+    def refuse(*args):
+        raise PermissionError("fichier ouvert ailleurs")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    store.save(LightingState(DEFAULT, {}, restore=True, tray_explained=False))
+    assert "éclairage" in caplog.text
+    assert store.load().current == FIRE
+
+
+def test_save_in_an_impossible_folder_is_logged(tmp_path, caplog):
+    (tmp_path / "file").write_text("")
+    LightingStore(tmp_path / "file" / "lighting.json").save(LightingState(FIRE, {}, False, False))
+    assert "éclairage" in caplog.text

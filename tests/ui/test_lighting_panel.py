@@ -1,0 +1,467 @@
+from dataclasses import replace
+from typing import get_args
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QAbstractButton, QComboBox, QMainWindow, QSlider, QWidget
+
+from rk_gifboard import messages
+from rk_gifboard.lighting.effects import EFFECTS
+from rk_gifboard.lighting.layout import KEYS
+from rk_gifboard.lighting.settings import LightSettings, Phase, render
+from rk_gifboard.lighting.store import LightingState, LightingStore
+from rk_gifboard.protocol.discovery import Status
+from rk_gifboard.ui import style
+from rk_gifboard.ui.keyboard_view import KeyboardView
+from rk_gifboard.ui.lighting_panel import LightingPanel
+
+RED, BLUE, WHITE = (255, 0, 0), (0, 0, 255), (255, 255, 255)
+
+
+class Bench:
+    """La page, son fichier et les réponses données aux deux boîtes de dialogue."""
+
+    def __init__(self, qtbot, folder):
+        self.qtbot = qtbot
+        self.file = folder / "lighting.json"
+        self.store = LightingStore(self.file)
+        self.time = 0.0
+        self.name = ""
+        self.suggested = []
+        self.color = None
+        self.proposed = []
+        self.open()
+
+    def open(self):
+        self.phase = Phase(lambda: self.time)
+        self.panel = LightingPanel(self.store, self.phase, self.ask_name, self.choose_color)
+        self.switched, self.changed = [], []
+        self.panel.switched.connect(self.switched.append)
+        self.panel.changed.connect(self.changed.append)
+        self.qtbot.addWidget(self.panel)
+        return self.panel
+
+    def ask_name(self, suggested):
+        self.suggested.append(suggested)
+        return self.name
+
+    def choose_color(self, color):
+        self.proposed.append(color)
+        return self.color
+
+    def pick(self, name):
+        """Choisit un préréglage dans la liste, comme à la souris."""
+        index = self.panel.presets.findText(name)
+        self.panel.presets.setCurrentIndex(index)
+        self.panel.presets.activated.emit(index)
+
+    def save_preset(self, name):
+        self.name = name
+        self.panel.save_button.click()
+
+    def preset_names(self):
+        return [self.panel.presets.itemText(i) for i in range(self.panel.presets.count())]
+
+    def rate(self):
+        """Vitesse réelle des animations."""
+        before = self.phase.now()
+        self.time += 1
+        return self.phase.now() - before
+
+
+@pytest.fixture
+def bench(qtbot, tmp_path):
+    return Bench(qtbot, tmp_path)
+
+
+@pytest.fixture
+def panel(bench):
+    return bench.panel
+
+
+def shown_swatches(panel):
+    return [button for button in panel.color_buttons if not button.isHidden()]
+
+
+# --- Effets, couleurs et direction ---
+
+
+def test_defaults(panel):
+    assert panel.settings() == LightSettings("aurora", EFFECTS["aurora"].colors)
+    assert panel.effect_buttons["aurora"].isChecked()
+    assert not panel.is_on() and not panel.restore_box.isChecked()
+
+
+def test_each_effect_keeps_its_own_colors(bench, panel):
+    panel.effect_buttons["waves"].click()
+    bench.color = RED
+    panel.color_buttons[0].click()
+    panel.direction_buttons["up"].click()
+    waves = panel.settings()
+    assert waves.colors == (RED, *EFFECTS["waves"].colors[1:])
+
+    panel.effect_buttons["fire"].click()
+    assert (panel.settings().colors, panel.settings().direction) == (EFFECTS["fire"].colors, "right")
+    panel.effect_buttons["waves"].click()
+    assert panel.settings() == waves
+    assert panel.direction_buttons["up"].isChecked()
+
+
+def test_first_direction_of_each_effect(panel):
+    for name, button in panel.effect_buttons.items():
+        button.click()
+        assert panel.settings().direction == ("down" if name == "rain" else "right")
+
+
+def test_direction_is_disabled_when_unused(panel):
+    for name, button in panel.effect_buttons.items():
+        button.click()
+        enabled = {direction.isEnabled() for direction in panel.direction_buttons.values()}
+        assert enabled == {EFFECTS[name].uses_direction}
+
+
+def test_color_count_stays_between_1_and_4(bench, panel):
+    bench.color = WHITE
+    panel.add_button.click()
+    assert panel.settings().colors == (*EFFECTS["aurora"].colors, WHITE)
+    assert not panel.add_button.isEnabled() and len(shown_swatches(panel)) == 4
+    panel.add_button.click()
+    assert len(panel.settings().colors) == 4
+    for left in (3, 2, 1):
+        panel.remove_button.click()
+        assert len(panel.settings().colors) == len(shown_swatches(panel)) == left
+    assert not panel.remove_button.isEnabled() and panel.add_button.isEnabled()
+    panel.remove_button.click()
+    assert panel.settings().colors == EFFECTS["aurora"].colors[:1]
+
+
+def test_cancelled_color_changes_nothing(bench, panel):
+    panel.color_buttons[1].click()
+    panel.add_button.click()
+    assert bench.proposed == [EFFECTS["aurora"].colors[1], EFFECTS["aurora"].colors[-1]]
+    assert panel.settings().colors == EFFECTS["aurora"].colors and bench.changed == []
+
+
+def test_original_colors(bench, panel):
+    assert not panel.reset_button.isEnabled()
+    bench.color = RED
+    panel.color_buttons[0].click()
+    panel.reset_button.click()
+    assert panel.settings().colors == EFFECTS["aurora"].colors
+    assert not panel.reset_button.isEnabled()
+
+
+# --- Vitesse et annonces ---
+
+
+def test_speed_drives_the_shared_phase(bench, panel):
+    panel.speed.setValue(100)
+    assert bench.rate() == pytest.approx(2)
+    panel.speed.setValue(1)
+    assert bench.rate() == pytest.approx(0.25)
+
+
+def test_saved_speed_is_applied_at_opening(bench):
+    bench.store.save(LightingState(replace(bench.panel.settings(), speed=100), {}, False, False))
+    bench.open()
+    assert bench.panel.speed.value() == 100
+    assert bench.rate() == pytest.approx(2)
+
+
+def test_each_change_is_announced_once(bench, panel):
+    panel.speed.setValue(70)
+    panel.brightness.setValue(20)
+    panel.effect_buttons["rain"].click()
+    panel.effect_buttons["rain"].click()
+    assert [(s.effect, s.speed, s.brightness) for s in bench.changed] == [
+        ("aurora", 70, 80),
+        ("aurora", 70, 20),
+        ("rain", 70, 20),
+    ]
+    assert bench.changed[-1] == panel.settings()
+
+
+# --- Préréglages ---
+
+
+def test_preset_saved_applied_deleted(bench, panel):
+    panel.effect_buttons["fire"].click()
+    panel.speed.setValue(90)
+    bench.save_preset("  Soirée <b>  ")
+    fire = panel.settings()
+    assert bench.preset_names() == ["Soirée <b>"] and panel.presets.currentText() == "Soirée <b>"
+
+    panel.effect_buttons["rain"].click()
+    panel.speed.setValue(10)
+    assert panel.presets.currentIndex() == -1 and not panel.delete_button.isEnabled()
+    bench.changed.clear()
+    bench.pick("Soirée <b>")
+    assert panel.settings() == fire and bench.changed == [fire]
+    assert bench.rate() == pytest.approx(2 * 8 ** (-10 / 99))
+
+    panel.brightness.setValue(5)
+    bench.save_preset("Soirée <b>")
+    assert bench.suggested[-1] == "Soirée <b>"
+    assert panel.state.presets == {"Soirée <b>": replace(fire, brightness=5)}
+
+    panel.delete_button.click()
+    assert panel.state.presets == {} and bench.preset_names() == []
+    assert panel.settings() == replace(fire, brightness=5)
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+def test_empty_name_saves_nothing(bench, panel, name):
+    bench.save_preset(name)
+    assert panel.state.presets == {} and bench.preset_names() == []
+
+
+def test_long_name_is_cut(bench):
+    bench.save_preset("é" * 60)
+    assert bench.preset_names() == ["é" * 40]
+
+
+def test_preset_of_another_effect_is_not_suggested(bench, panel):
+    bench.save_preset("Mon aurore")
+    panel.effect_buttons["fire"].click()
+    bench.save_preset("")
+    assert bench.suggested == ["", ""]
+
+
+def test_names_differing_by_case_are_two_presets(bench, panel):
+    bench.save_preset("Soir")
+    bench.save_preset("soir")
+    assert bench.preset_names() == ["Soir", "soir"] and panel.presets.currentText() == "soir"
+
+
+def test_twin_presets_stay_distinct(bench, panel):
+    bench.save_preset("un")
+    bench.save_preset("deux")
+    bench.pick("un")
+    panel.delete_button.click()
+    assert bench.preset_names() == ["deux"]
+
+
+# --- Enregistrement ---
+
+
+def test_saved_a_moment_after_the_last_change(bench, panel, qtbot):
+    saved = []
+    bench.store.save = lambda state: saved.append(replace(state))
+    panel.show()
+    panel.speed.setValue(60)
+    qtbot.wait(300)
+    panel.speed.setValue(61)
+    qtbot.wait(300)
+    assert saved == []
+    qtbot.waitUntil(lambda: len(saved) == 1, timeout=1000)
+    assert saved[0].current.speed == 61
+
+
+def test_everything_comes_back(bench, panel, qtbot):
+    panel.show()
+    panel.effect_buttons["rain"].click()
+    panel.direction_buttons["left"].click()
+    bench.save_preset("Averse")
+    panel.restore_box.click()
+    panel.hide()  # page quittée ou fenêtre fermée avant le délai
+    again = bench.open()
+    assert again.settings() == panel.settings()
+    assert again.state.restore and again.restore_box.isChecked()
+    assert again.presets.currentText() == "Averse"
+    assert again.direction_buttons["left"].isChecked()
+
+
+def test_nothing_is_written_without_a_change(bench, panel):
+    panel.show()
+    panel.hide()
+    assert not bench.store.load().restore and not list(bench.file.parent.iterdir())
+
+
+def test_damaged_file_opens_the_page(bench):
+    bench.file.write_text('{"current": {"effect": "disparu"}, "presets": 3}')
+    assert bench.open().settings().effect == "aurora"
+
+
+def test_failed_save_does_not_break_the_page(bench, panel):
+    bench.file.mkdir()
+    panel.show()
+    panel.speed.setValue(33)
+    panel.hide()
+    assert panel.settings().speed == 33
+
+
+# --- Interrupteur et états du moteur ---
+
+
+def test_switch_announces_the_user_choice(bench, panel):
+    panel.switch.click()
+    assert panel.is_on() and bench.switched == [True]
+    panel.set_on(True)
+    assert bench.switched == [True]
+    panel.set_on(False)
+    assert not panel.is_on() and bench.switched == [True, False]
+
+
+def test_engine_states_never_announce_a_choice(bench, panel):
+    panel.set_on(True)
+    bench.switched.clear()
+    for state, reason, on, text in (
+        ("on", "", True, ""),
+        ("waiting", "rk_running", True, messages.LIGHTING["rk_running"]),
+        ("paused", "", True, "En pause pendant l'envoi à l'écran."),
+        ("on", "", True, ""),
+        ("off", "", False, ""),
+    ):
+        panel.set_state(state, reason)
+        assert (panel.is_on(), panel.status.text()) == (on, text)
+    assert bench.switched == []
+
+
+def test_late_off_does_not_hide_a_running_light(bench, panel):
+    """« off » d'un arrêt, reçu après que l'utilisateur a rallumé : l'état suivant remet l'interrupteur."""
+    panel.set_on(True)
+    panel.set_state("off", "")
+    panel.set_state("on", "")
+    assert panel.is_on() and bench.switched == [True]
+
+
+def test_switching_off_removes_the_reason(panel):
+    panel.set_on(True)
+    panel.set_state("waiting", "absent")
+    panel.switch.click()
+    assert panel.status.text() == ""
+
+
+def test_every_waiting_reason_has_a_text():
+    reasons = {status for status in get_args(Status) if status != "ready"} | {"rk_running", "open", "paused"}
+    assert set(messages.LIGHTING) == reasons
+    assert all(text.endswith(".") for text in messages.LIGHTING.values())
+
+
+# --- Aperçu ---
+
+
+@pytest.fixture
+def images(panel, monkeypatch):
+    shown = []
+    monkeypatch.setattr(panel.view, "show_colors", shown.append)
+    return shown
+
+
+def test_preview_runs_only_when_visible(bench, panel, images, qtbot):
+    qtbot.wait(100)
+    assert images == []
+    panel.show()
+    qtbot.waitUntil(lambda: len(images) >= 3)
+    panel.hide()
+    count = len(images)
+    qtbot.wait(150)
+    assert len(images) == count
+    panel.show()
+    qtbot.waitUntil(lambda: len(images) > count)
+
+
+def test_preview_stops_when_the_window_is_minimized(panel, images, qtbot):
+    window = QMainWindow()
+    qtbot.addWidget(window)
+    window.setCentralWidget(panel)
+    with qtbot.waitExposed(window):
+        window.show()
+    qtbot.waitUntil(lambda: len(images) >= 3)
+    window.showMinimized()
+    qtbot.wait(50)
+    count = len(images)
+    qtbot.wait(150)
+    window.takeCentralWidget()  # qtbot ferme la page lui-même
+    assert len(images) == count
+
+
+def test_preview_without_keyboard(bench, panel, images, qtbot):
+    panel.show()
+    assert not panel.is_on()
+    for moment in (0.0, 1.0):
+        bench.time = moment
+        expected = render(panel.settings(), bench.phase.now())
+        qtbot.waitUntil(lambda wanted=expected: images and images[-1] == wanted)
+    assert images[0] != images[-1]
+
+
+@pytest.fixture
+def view(qtbot):
+    view = KeyboardView()
+    qtbot.addWidget(view)
+    view.resize(933, 320)
+    return view
+
+
+def pixel(view, x, y):
+    """Couleur dessinée à un point de la table des touches."""
+    return view.grab().toImage().pixelColor(view.to_widget(x, y).toPoint())
+
+
+def test_unlit_keys_stay_visible(view):
+    key = pixel(view, KEYS[0].x + 14, KEYS[0].y + 16)
+    gap = pixel(view, 88, 47)  # entre Échap et F1
+    assert key.lightness() > gap.lightness() + 15
+
+
+def test_each_key_shows_its_own_color(view):
+    view.show_colors([RED if key.led % 2 else BLUE for key in KEYS])
+    image = view.grab().toImage()
+    for key in KEYS:
+        color = image.pixelColor(view.to_widget(key.x + key.width / 2, key.y + key.height / 2).toPoint())
+        assert (color.red() > 200) == bool(key.led % 2) and (color.blue() > 200) == (not key.led % 2)
+
+
+def test_enter_is_l_shaped(view):
+    view.show_colors([RED if key.led == 81 else (0, 0, 0) for key in KEYS])
+    assert pixel(view, 660, 195).red() > 200  # pied de la touche, sous le rectangle de KB.ini
+    assert pixel(view, 605, 190).red() < 150  # la touche voisine, dans le creux du L
+
+
+# --- Utilisation au clavier et taille ---
+
+
+def test_every_control_is_reachable_and_named(panel):
+    panel.show()
+    controls = [w for kind in (QAbstractButton, QSlider, QComboBox) for w in panel.findChildren(kind)]
+    shown = [control for control in controls if control.isVisible()]
+    assert len(shown) >= 20
+    for control in shown:
+        assert control.accessibleName() or control.text(), control
+        assert control.focusPolicy() & Qt.FocusPolicy.TabFocus
+
+
+def test_color_buttons_say_their_color(bench, panel):
+    assert panel.color_buttons[0].accessibleName() == "Couleur 1 : #00FF5A"
+    bench.color = RED
+    panel.color_buttons[0].click()
+    assert panel.color_buttons[0].accessibleName() == "Couleur 1 : #FF0000"
+
+
+def test_arrows_move_between_effects(panel, qtbot):
+    with qtbot.waitActive(panel):
+        panel.show()
+        panel.activateWindow()
+    panel.effect_buttons["aurora"].setFocus()
+    qtbot.keyClick(panel.effect_buttons["aurora"], Qt.Key.Key_Right)
+    assert panel.settings().effect == "waves"
+
+
+def test_nothing_overflows_in_the_smallest_window(bench, panel):
+    """En hauteur seulement : sans vraies polices, les largeurs des tests ne veulent rien dire."""
+    panel.setStyleSheet(style.SHEET)
+    panel.resize(max(830, panel.minimumSizeHint().width()), 560)
+    panel.show()
+    panel.set_on(True)
+    for reason in messages.LIGHTING:
+        panel.set_state("waiting", reason)
+        assert panel.minimumSizeHint().height() <= 560
+        for child in panel.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            assert child.isHidden() or panel.rect().contains(child.geometry()), child
+
+
+def test_long_preset_name_does_not_widen_the_page(bench, panel):
+    before = panel.minimumSizeHint().width()
+    bench.save_preset("W" * 40)
+    assert panel.minimumSizeHint().width() == before
