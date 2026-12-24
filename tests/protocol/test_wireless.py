@@ -158,11 +158,46 @@ def test_reduction_is_fast():
         report("13 88 01 00 23") + b"\0",
         report("13 88 01 00 23")[:19] + b"\0",
         b"",
+        # Les deux questions de lecture n'ont qu'une forme.
+        report("13 05 01 00 00"),
+        report("13 07 01 00 06"),
+        report("13 05 02 00 06"),
+        report("13 07 01 01 00"),
+        report("13 05 01 00 06 01"),
+        report("13 07 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01"),
+        # Un paquet de couleurs a un rang, une longueur et un remplissage cohérents.
+        report("13 88 00 00 11 01"),
+        report("13 88 10 00 11 01"),
+        report("13 88 01 01 11 01"),
+        report("13 88 02 02 11 01"),
+        report("13 88 01 00 00"),
+        report("13 88 01 00 10"),
+        report("13 88 01 00 1f"),
+        report("13 88 01 00 21 01"),
+        report("13 88 02 00 23"),
+        report("13 88 01 00 23 00 00 00 01"),
+        report("13 88 01 00 23 01"),
+        report("13 88 01 00 11 01 01"),
+        report("13 88 01 00 1d 00 00 00 00 00 00 00 00 00 00 00 00 00 01"),
     ],
 )
 def test_guard(packet):
     with pytest.raises(ForbiddenReport):
         check_wireless_report(packet)
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        ASK_ONLINE,
+        ASK_IDENTITY,
+        report("13 88 01 00 23"),
+        report("13 88 01 00 11 01"),
+        report("13 88 0f 0e 1e 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e"),
+    ],
+)
+def test_guard_lets_the_program_packets_through(packet):
+    check_wireless_report(packet)
 
 
 class Clock:
@@ -220,8 +255,9 @@ def clock(monkeypatch):
     return clock
 
 
-def open_transport(handle, sleeps=None):
-    return WirelessTransport(RECEIVER, open_handle=lambda: handle, sleep=(sleeps if sleeps is not None else []).append)
+def open_transport(handle, sleeps=None, **options):
+    sleeps = [] if sleeps is None else sleeps
+    return WirelessTransport(RECEIVER, open_handle=lambda: handle, sleep=sleeps.append, **options)
 
 
 def the_receiver_is_free(clock):
@@ -254,7 +290,18 @@ def test_an_answer_already_waiting_is_not_taken(clock):
 
 
 def test_a_late_answer_is_dropped_before_asking_again(clock):
-    handle = Handle(clock)
+    class Late(Handle):
+        """La réponse au premier essai arrive après son délai : elle attend quand le second commence."""
+
+        late = [ASLEEP]
+
+        def read(self, size, timeout_ms=0):
+            answer = super().read(size, timeout_ms)
+            if len(self.sent) == 1 and clock.now >= 101 and self.late:  # le premier essai vient de finir
+                self.queue.append(self.late.pop())
+            return answer
+
+    handle = Late(clock)
     handle.answers[0x07] = [[], [ONLINE]]
     open_transport(handle).close()
     assert handle.sent == [ASK_ONLINE, ASK_ONLINE, ASK_IDENTITY]
@@ -285,7 +332,67 @@ def test_three_tries_of_one_second(clock):
     begin = clock.now
     with pytest.raises(KeyboardAsleep):
         open_transport(Handle(clock, online=()))
-    assert 3 <= clock.now - begin < 3.5
+    assert clock.now - begin == pytest.approx(3, abs=0.02)
+
+
+@pytest.mark.parametrize("silent_tries, identity_sent", [(1, 2), (2, 1)])
+def test_both_questions_share_three_seconds(clock, silent_tries, identity_sent):
+    handle = Handle(clock, identity=())
+    handle.answers[0x07] = [[]] * silent_tries + [[ONLINE]]
+    begin = clock.now
+    with pytest.raises(KeyboardAsleep):
+        open_transport(handle)
+    assert handle.sent == [ASK_ONLINE] * (silent_tries + 1) + [ASK_IDENTITY] * identity_sent
+    assert clock.now - begin == pytest.approx(3, abs=0.02)
+
+
+class Chatty(Handle):
+    """Des notifications sans fin : la file n'est jamais vide."""
+
+    def read(self, size, timeout_ms=0):
+        self.clock.now += 0.001
+        return list(NOTICE)
+
+
+def test_endless_notices_do_not_hang_the_opening(clock):
+    begin = clock.now
+    handle = Chatty(clock)
+    with pytest.raises(KeyboardAsleep):
+        open_transport(handle)
+    assert handle.sent
+    assert clock.now - begin < 3.5
+    assert handle.closed
+    assert the_receiver_is_free(clock)
+
+
+@pytest.mark.parametrize(
+    "kind, answers, after",
+    [
+        (Handle, dict(), 0),
+        (Handle, dict(online=()), 0.45),
+        (Handle, dict(online=()), 1.5),
+        (Handle, dict(identity=()), 0.25),
+        (Chatty, dict(), 0.02),  # pendant qu'on vide la file
+        (Chatty, dict(), 0.5),
+    ],
+    ids=["d'emblée", "première question", "deuxième essai", "identité", "en vidant", "en attendant"],
+)
+def test_cancelled_while_opening(clock, kind, answers, after):
+    begin, checks = clock.now, []
+
+    def cancelled():
+        checks.append(clock.now)
+        return clock.now - begin >= after
+
+    handle = kind(clock, **answers)
+    with pytest.raises(DeviceGone) as caught:
+        open_transport(handle, cancelled=cancelled)
+    assert not isinstance(caught.value, KeyboardAsleep | NotAnS98)
+    assert clock.now - begin <= after + 0.101
+    assert max((b - a for a, b in zip(checks, checks[1:], strict=False)), default=0) <= 0.101
+    assert bool(handle.sent) == (after > 0.1)  # abandonnée avant la fin du premier vidage : rien n'est demandé
+    assert handle.closed
+    assert the_receiver_is_free(clock)
 
 
 @pytest.mark.parametrize("step", ["open", "write", "read"])

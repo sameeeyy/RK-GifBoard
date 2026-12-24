@@ -1,6 +1,7 @@
 """Éclairage en direct par le récepteur 2,4 GHz : paquets, garde-fou et accès au récepteur."""
 
 import contextlib
+import math
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -27,8 +28,10 @@ _PASSES = 4  # ajustements des couleurs réduites : au-delà, le gain ne se voit
 
 _S98 = bytes([6, 0, 0, 0, 0, 0x79])
 _PAUSE_S = 0.012  # pause laissée après chaque paquet, comme le logiciel RK
-_TRIES = 3
-_ANSWER_S = 1.0
+_ANSWER_S = 1.0  # attente d'une réponse avant de reposer la question
+_OPENING_S = 3.0  # pour les deux questions ensemble
+_POLL_MS = 100  # au plus entre deux regards sur `cancelled`
+_STALE = 64  # rapports en attente jetés au plus avant une question
 
 
 class KeyboardAsleep(DeviceGone):
@@ -44,6 +47,12 @@ def _report(command: int, count: int, index: int, fifth: int, data: bytes = b"")
     return body + bytes([sum(body) & 0xFF])
 
 
+# Les deux seules questions permises. La longueur est celle que le logiciel RK annonce pour chacune.
+_ASK_ONLINE = _report(CMD_ONLINE, 1, 0, 0)
+_ASK_IDENTITY = _report(CMD_IDENTITY, 1, 0, len(_S98))
+_MAX_PACKETS = math.ceil(_MAX_DATA / _PIECE)
+
+
 def check_wireless_report(report: bytes) -> None:
     if len(report) != REPORT_SIZE:
         raise ForbiddenReport(f"taille {len(report)}, attendu {REPORT_SIZE}")
@@ -53,6 +62,21 @@ def check_wireless_report(report: bytes) -> None:
         raise ForbiddenReport(f"commande {report[1]:#04x}")
     if report[-1] != sum(report[:-1]) & 0xFF:
         raise ForbiddenReport("somme de contrôle fausse")
+    if report[1] != CMD_LIVE:
+        if report not in (_ASK_ONLINE, _ASK_IDENTITY):
+            raise ForbiddenReport("question inattendue")
+        return
+    count, index, fifth = report[2:5]
+    if not (1 <= count <= _MAX_PACKETS and index < count):
+        raise ForbiddenReport(f"paquet {index} sur {count}")
+    if fifth == 0x23:  # tout éteindre
+        used, alone = 0, count == 1
+    else:
+        used, alone = fifth - 0x10, True
+        if not 1 <= used <= _PIECE:
+            raise ForbiddenReport(f"longueur {fifth:#04x}")
+    if not alone or any(report[5 + used : -1]):
+        raise ForbiddenReport("données inattendues")
 
 
 def _lit(color: Color) -> bool:
@@ -138,6 +162,9 @@ def live_packets(colors: Mapping[int, Color], max_colors: int) -> list[bytes]:
 class WirelessTransport:
     """Le récepteur 2,4 GHz, ouvert seulement s'il est relié à un S98 qui répond.
 
+    L'ouverture dure 3 s au plus. `cancelled` est consulté au moins toutes les 100 ms pendant qu'elle attend :
+    s'il répond vrai, tout est refermé et `DeviceGone` est levée.
+
     `send` écrit un paquet sans attendre : la pause entre les paquets d'une image revient à l'appelant.
     """
 
@@ -148,18 +175,20 @@ class WirelessTransport:
         device: DeviceInfo,
         open_handle: Callable[[], "hid.device"] | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        cancelled: Callable[[], bool] = lambda: False,
     ):
         self._sleep = sleep
+        self._cancelled = cancelled
         self._locks = reserve(device.path)
         handle = None
         try:
             handle = self._handle = (open_handle or hid.device)()
             handle.open_path(device.path)
             handle.set_nonblocking(1)
-            # La longueur demandée est celle que le logiciel RK annonce pour chaque question.
-            if self._ask(CMD_ONLINE, 0)[0] != 1:
+            deadline = time.monotonic() + _OPENING_S
+            if self._ask(_ASK_ONLINE, deadline)[0] != 1:
                 raise KeyboardAsleep("clavier hors ligne")
-            if self._ask(CMD_IDENTITY, len(_S98)) != _S98:
+            if self._ask(_ASK_IDENTITY, deadline) != _S98:
                 raise NotAnS98("identité inattendue")
         except BaseException as error:
             try:
@@ -187,19 +216,28 @@ class WirelessTransport:
         finally:
             release(self._locks)
 
-    def _ask(self, command: int, length: int) -> bytes:
-        """Données de la réponse à une question de lecture."""
-        for _ in range(_TRIES):
-            while self._handle.read(self._INPUT_SIZE, 0):
-                pass  # une réponse arrivée trop tard ne doit pas passer pour la nouvelle
-            self.send(_report(command, 1, 0, length))
+    def _ask(self, question: bytes, deadline: float) -> bytes:
+        """Données de la réponse à une question de lecture, reposée tant que `deadline` n'est pas passée."""
+        command = question[1]
+        while time.monotonic() < deadline:
+            # Une réponse arrivée trop tard ne doit pas passer pour la nouvelle. Le nombre est limité : un
+            # récepteur bavard ne doit pas retenir l'ouverture.
+            for _ in range(_STALE):
+                if not self._read(0):
+                    break
+            self.send(question)
             self._sleep(_PAUSE_S)
-            end = time.monotonic() + _ANSWER_S
-            while time.monotonic() < end:
+            end = min(time.monotonic() + _ANSWER_S, deadline)
+            while (left := end - time.monotonic()) > 0:
                 # La somme de contrôle des réponses n'est pas fiable : le clavier en envoie de fausses.
-                answer = bytes(self._handle.read(self._INPUT_SIZE, 100))
+                answer = self._read(min(_POLL_MS, math.ceil(left * 1000)))
                 if len(answer) > 5 and answer[:2] == bytes([REPORT_ID, command]) and not answer[2] & 0x80:
                     data = answer[5 : 5 + min(answer[4] & 15, _PIECE)]
                     if data:
                         return data
         raise KeyboardAsleep("pas de réponse")
+
+    def _read(self, timeout_ms: int) -> bytes:
+        if self._cancelled():
+            raise DeviceGone("ouverture abandonnée")
+        return bytes(self._handle.read(self._INPUT_SIZE, timeout_ms))
