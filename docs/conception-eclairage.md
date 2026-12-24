@@ -57,7 +57,9 @@ Même collection HID que l'écran : `FF02:0002`, rapport Feature de 520 octets, 
 | Position d'Échap, Espace et Entrée du pavé numérique | bonne |
 | Arrêt des envois | l'éclairage habituel revient seul après quelques secondes |
 
-**Reste à confirmer :** la frappe reste normale pendant l'animation. L'interface a été codée sans cette vérification.
+**Essai de l'application complète, le 2026-12-24 :** lancé par l'utilisateur avec une liste de points à vérifier (effets,
+frappe, arrière-plan, envoi d'un GIF, débranchement, veille, fermeture). Réponse : « tout marche bien », sans détail par
+point ni mesure.
 
 Usure : ces images passent très probablement par la mémoire vive, car le logiciel RK en envoie en continu. C'est une
 déduction, pas une observation.
@@ -73,8 +75,17 @@ Question posée par l'utilisateur après la validation. Réponses tirées de l'a
 | Animation personnalisée enregistrée | aucune commande trouvée |
 | Animation en direct par le récepteur 2,4 GHz | commande `88`, paquets de 20 octets dont 14 utiles, 200 octets au plus par image, touches groupées par couleur |
 
-Une image de 200 octets demande 15 paquets : l'animation serait bien moins fluide qu'en USB. Rien n'a été trouvé pour
-le Bluetooth. L'enregistrement écrit sans doute dans la mémoire permanente : un clic par écriture, jamais en continu.
+Précisions trouvées ensuite pour le récepteur (`258A:0150`, collection `FF02:0002`, rapport de sortie `13`) :
+
+- Paquet de 20 octets : `13`, commande, nombre de paquets, index, `1` et longueur utile sur un octet, 14 octets utiles,
+  somme des 19 premiers octets.
+- Données : pour chaque couleur, vert, rouge, bleu, nombre de touches, puis leurs numéros. Les touches éteintes ne sont
+  pas envoyées. Aucun accusé attendu.
+- Le logiciel RK attend 12 ms par paquet pour ce modèle (`PackageTime`). Tout le clavier en 6 couleurs demande 9
+  paquets, soit environ 8 images/s ; 12 touches allumées n'en demandent que 2, ce qui permettrait 25 images/s.
+- Les commandes `07` (en ligne) et `05` (identité) ne font que lire et permettent de reconnaître le S98.
+
+Rien n'a été trouvé pour le Bluetooth. L'enregistrement écrit sans doute dans la mémoire permanente : un clic par écriture, jamais en continu.
 
 Premier essai proposé : lire et sauvegarder les réglages actuels avec `84`, puis écrire une couleur par touche par
 câble, débrancher et vérifier qu'elle reste en sans fil. La commande `06` n'a pas de lecture connue : l'éclairage

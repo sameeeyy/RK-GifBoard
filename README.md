@@ -107,7 +107,6 @@ Nothing is saved in the keyboard: a few seconds after you turn the light off or 
 - Only the keyboard version tried so far (7017) is animated.
 - The lights do not react to your typing or to music.
 - RK GifBoard does not start with Windows: open it yourself.
-- Whether typing stays completely normal during an animation has not been checked yet.
 
 ## Where is my data?
 
