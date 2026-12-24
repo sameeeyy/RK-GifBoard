@@ -74,6 +74,7 @@ class LightingPanel(QWidget):
         self._before: tuple[Color, ...] | None = None  # dessin au début du geste en cours
         self._reason = ""  # pourquoi l'éclairage n'anime pas les touches
         self._keys_refused = False
+        self._wireless = False  # les touches sont animées par le récepteur
         self._preset = next((n for n, preset in self.state.presets.items() if preset == self.settings()), "")
 
         self._saver = QTimer(self, singleShot=True, interval=_SAVE_MS)
@@ -516,6 +517,7 @@ class LightingPanel(QWidget):
         self.switch.setChecked(on)
 
     def _on_switched(self, on: bool) -> None:
+        self._wireless = False
         self._show_reason("")
         self.switched.emit(on)
 
@@ -524,6 +526,7 @@ class LightingPanel(QWidget):
         with QSignalBlocker(self.switch):
             # Dans les deux sens : l'« off » d'un arrêt peut arriver après que l'utilisateur a rallumé.
             self.switch.setChecked(state != "off")
+        self._wireless = (state, reason) == ("on", "wireless")
         if state in ("waiting", "paused"):
             self._show_reason(messages.LIGHTING[reason or state])
         else:
@@ -540,8 +543,15 @@ class LightingPanel(QWidget):
 
     def _show_status(self) -> None:
         """Le plus pressant d'abord. Sans rien à signaler, dit que le clavier dessiné répond aux clics."""
-        hint = _TRY_HINT if self.settings().effect == REACTIVE else ""
-        self.status.setText(self._reason or (messages.KEYS_REFUSED if self._keys_refused else hint))
+        if self._reason:
+            text = self._reason
+        elif self._keys_refused:
+            text = messages.KEYS_REFUSED
+        elif self._wireless:
+            text = messages.LIGHTING["wireless"]
+        else:
+            text = _TRY_HINT if self.settings().effect == REACTIVE else ""
+        self.status.setText(text)
 
     # --- Aperçu ---
 

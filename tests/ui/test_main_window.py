@@ -10,8 +10,10 @@ from PySide6.QtGui import QDropEvent
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 import rk_gifboard
+from rk_gifboard import messages
 from rk_gifboard.history import UploadHistory
 from rk_gifboard.library.store import LibraryStore
+from rk_gifboard.lighting.output import WiredOutput
 from rk_gifboard.lighting.settings import REACTIVE
 from rk_gifboard.lighting.store import LightingStore
 from rk_gifboard.media.animation import Animation, Frame
@@ -25,6 +27,7 @@ from rk_gifboard.ui.upload_controller import UploadController
 from tests.ui.test_lighting_controller import FakeListener
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
+RECEIVER = DeviceInfo(b"recepteur", 0x0150, 0x0100, 0xFF02, 0x0002, 0, 64)
 
 
 def animation(*colors, duration=1000):
@@ -71,13 +74,16 @@ class Bench:
         self.qtbot, self.selection, self.rk = qtbot, Selection("ready", S98), False
         self.transport, self.opened, self.answer, self.questions = FakeTransport(), [], True, []
         self.name = ""
+        self.light_selection = None  # si l'éclairage voit autre chose que l'écran
         self.history = UploadHistory(tmp_path / "history.json")
         self.folder, self.lights = tmp_path, []
         self.light_store = LightingStore(tmp_path / "lighting.json")
         self.open_window()
 
     def open_window(self):
-        self.lighting = LightingController(lambda: self.selection, self.open_light, lambda: self.rk, self.listen)
+        self.lighting = LightingController(
+            lambda: self.light_selection or self.selection, self.open_light, lambda: self.rk, self.listen, lambda: 0.0
+        )
         controller = UploadController(
             lambda: self.selection,
             self.open,
@@ -111,9 +117,19 @@ class Bench:
         self.listener = FakeListener(on_key)
         return self.listener
 
-    def open_light(self, device):
+    def open_light(self, device, interrupted):
         self.lights.append(LatestTransport())
-        return self.lights[-1]
+        output = WiredOutput(self.lights[-1])
+        output.wireless = device is RECEIVER
+        return output
+
+    def unplug(self):
+        """Câble débranché : il ne reste que le récepteur, qui ne sert qu'à l'éclairage."""
+        self.selection, self.light_selection = Selection("wireless_only", None), Selection("ready", RECEIVER)
+        self.window.refresh_device()
+
+    def plug(self):
+        self.selection, self.light_selection = Selection("ready", S98), None
 
     @property
     def lit(self):
@@ -1218,3 +1234,44 @@ def test_a_file_arriving_during_the_name_question_is_not_kept_instead(bench):
     bench.window.keep_button.click()
     bench.qtbot.waitUntil(lambda: saved != [])
     assert saved == [("Mon rouge", kept)]
+
+
+# --- Sans fil ---
+
+
+def test_wireless_light_is_told_and_the_upload_still_wants_the_cable(bench):
+    bench.load()
+    bench.unplug()
+    bench.turn_on()
+    panel = bench.window.lighting_panel
+    bench.qtbot.waitUntil(lambda: panel.status.text() == messages.LIGHTING["wireless"])
+    assert bench.window.device_label.text() == "S98 en sans fil"
+    bench.window.show_page("editor")
+    assert not bench.window.send_button.isEnabled() and not bench.window.time_button.isEnabled()
+    assert "câble" in bench.window.reason_label.text()
+
+
+def test_light_moves_to_the_cable_seen_by_the_window(bench):
+    bench.unplug()
+    bench.turn_on()
+    bench.plug()
+    bench.window.refresh_device()
+    bench.qtbot.waitUntil(lambda: len(bench.lights) == 2 and bench.lit)
+    assert bench.lights[0].closed and bench.window.device_label.text() == "S98 branché en USB"
+    bench.qtbot.waitUntil(lambda: bench.window.lighting_panel.status.text() == "")
+    for _ in range(3):
+        bench.window.refresh_device()
+    assert len(bench.lights) == 2
+
+
+def test_upload_takes_the_keyboard_from_the_wireless_light(bench):
+    bench.load()
+    bench.unplug()
+    bench.turn_on()
+    bench.plug()  # la fenêtre ne le sait pas encore : l'envoi le découvre
+    bench.window.show_page("editor")
+    with bench.qtbot.waitSignal(bench.window.controller.finished) as signal:
+        bench.window.send()  # `open` vérifie que l'éclairage a tout rendu
+    assert signal.args == ["done"] and bench.opened == [S98]
+    bench.qtbot.waitUntil(lambda: bench.lit)
+    bench.qtbot.waitUntil(lambda: bench.window.lighting_panel.status.text() == "")

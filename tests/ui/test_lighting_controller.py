@@ -3,6 +3,7 @@ import threading
 import pytest
 from PySide6.QtCore import Qt
 
+from rk_gifboard.lighting.output import WiredOutput
 from rk_gifboard.lighting.settings import REACTIVE, LightSettings
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
 from rk_gifboard.protocol.transport import LatestTransport
@@ -13,6 +14,8 @@ WAVES = LightSettings("waves", ((255, 0, 0), (0, 0, 255)))
 TYPING = LightSettings(REACTIVE, ((255, 0, 0),), brightness=100)
 ON, OFF, PAUSED, RK_RUNNING = ("on", ""), ("off", ""), ("paused", ""), ("waiting", "rk_running")
 FAILED = ("off", "error")
+WIRELESS, IDLE = ("on", "wireless"), ("waiting", "idle")
+RECEIVER = DeviceInfo(b"recepteur", 0x0150, 0x0100, 0xFF02, 0x0002, 0, 64)
 
 
 class FakeListener:
@@ -48,14 +51,19 @@ class Bench:
         self.qtbot, self.selection, self.keyboards, self.rk = qtbot, Selection("ready", S98), [], lambda: False
         self.make = LatestTransport
         self.states, self.threads = [], set()
-        self.lighting = LightingController(lambda: self.selection, self.open, lambda: self.rk(), self.listen)
+        self.idle = 0.0
+        self.lighting = LightingController(
+            lambda: self.selection, self.open, lambda: self.rk(), self.listen, lambda: self.idle
+        )
         self.lighting.state_changed.connect(self.on_state)
         self.refusals = []
         self.lighting.keys_refused.connect(self.refusals.append)
 
-    def open(self, device):
+    def open(self, device, interrupted):
         self.keyboards.append(self.make())
-        return self.keyboards[-1]
+        output = WiredOutput(self.keyboards[-1])
+        output.wireless = device is RECEIVER
+        return output
 
     def listen(self, on_key):
         self.listener = FakeListener(on_key)
@@ -406,3 +414,26 @@ def test_refused_listener_is_told_and_lighting_goes_on(bench):
     bench.listener.refuse = False
     bench.lighting.update(TYPING)
     assert bench.listener.listening and bench.refusals == [True, False]
+
+
+def test_listens_through_the_receiver_but_not_while_idle(bench):
+    bench.selection = Selection("ready", RECEIVER)
+    bench.lighting.start(TYPING)
+    bench.until_state(WIRELESS)
+    assert bench.listener.listening
+    bench.idle = 300.0
+    bench.until_state(IDLE)
+    assert not bench.listener.listening and bench.keyboards[0].closed
+    bench.idle = 0.0
+    bench.until_state(WIRELESS)
+    assert bench.listener.listening
+
+
+def test_the_cable_is_told_to_the_engine(bench):
+    bench.selection = Selection("ready", RECEIVER)
+    bench.lighting.start(TYPING)
+    bench.until_state(WIRELESS)
+    bench.selection = Selection("ready", S98)
+    bench.lighting.set_cable(True)
+    bench.until_state(ON)
+    assert bench.keyboards[0].closed and bench.listener.listening

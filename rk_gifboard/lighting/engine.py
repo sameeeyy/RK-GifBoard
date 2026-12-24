@@ -6,26 +6,42 @@ import time
 from collections.abc import Callable
 from threading import Condition, Thread
 
-from ..protocol.discovery import DeviceInfo, Selection
-from ..protocol.packets import lighting_packet
-from ..protocol.transport import DeviceGone, Transport
+from ..protocol.discovery import Selection
+from ..protocol.transport import DeviceGone
+from ..protocol.wireless import KeyboardAsleep, NotAnS98
 from .layout import KEYS
+from .output import LightOutput, OutputFactory
 from .reactive import Ripples
 from .settings import LightSettings, Phase, render
 
 log = logging.getLogger(__name__)
 
 _PERIOD_S = 0.04  # 25 images/s
-_GAP_S = 0.018  # pause laissée au clavier après chaque écriture, comme le logiciel RK
+_GAP_S = 0.018  # par câble, pause laissée au clavier après chaque écriture, comme le logiciel RK
 _RESUME_S = 1.0  # délai avant de réécrire après tout envoi au clavier, mise à l'heure comprise
 _STOP_S = 2.0  # attente maximale d'une écriture bloquée
+_IDLE_S = 300.0  # sans fil, l'éclairage s'arrête après ce temps sans action sur le PC
+_WATCH_S = 0.5  # attente entre deux recherches d'une action, pendant cette pause
+_CHECK_S = 10.0  # sans fil, délai entre deux vérifications que le clavier est toujours là
 
 State = tuple[str, str]
 _ON: State = ("on", "")
+_WIRELESS: State = ("on", "wireless")
 _OFF: State = ("off", "")
 _FAILED: State = ("off", "error")
 _PAUSED: State = ("paused", "")
 _RK_RUNNING: State = ("waiting", "rk_running")
+_IDLE: State = ("waiting", "idle")
+
+
+def _reason(error: DeviceGone) -> str:
+    match error:
+        case KeyboardAsleep():
+            return "asleep"
+        case NotAnS98():
+            return "not_s98"
+        case _:
+            return "open"
 
 
 class LightingEngine:
@@ -33,23 +49,28 @@ class LightingEngine:
 
     Les méthodes s'appellent depuis n'importe quel autre fil. `on_state(état, raison)` est appelé par le fil du
     moteur, sans verrou, et ne doit rappeler ni `stop`, ni `release`, ni `close`.
+
+    Par le récepteur, une ouverture ou une image peut durer : la sortie consulte `_interrupted` et les abandonne dès
+    que quelqu'un attend le clavier.
     """
 
     def __init__(
         self,
         device_source: Callable[[], Selection],
-        transport_factory: Callable[[DeviceInfo], Transport],
+        output_factory: OutputFactory,
         on_state: Callable[[str, str], None],
         phase: Phase,
         ripples: Ripples,
+        idle_s: Callable[[], float],  # secondes depuis la dernière action sur le PC
         clock: Callable[[], float] = time.monotonic,
         retry_s: float = 2.0,
     ):
         self._device_source = device_source
-        self._transport_factory = transport_factory
+        self._output_factory = output_factory
         self._on_state = on_state
         self._phase = phase
         self._ripples = ripples
+        self._idle_s = idle_s
         self._clock = clock
         self._retry_s = retry_s
 
@@ -61,6 +82,8 @@ class LightingEngine:
         self._off = _OFF  # ce qu'il faut annoncer tant que `_wanted` est faux
         self._paused = False
         self._rk_running = False
+        self._cable = False
+        self._to_cable = False  # câble branché depuis la dernière recherche du clavier
         self._closing = False
         self._held = False  # clavier ouvert, ou en cours d'ouverture ou de fermeture
         self._holds = 0  # nombre d'ouvertures, pour ne pas confondre deux d'entre elles
@@ -69,9 +92,11 @@ class LightingEngine:
         self._retry_at = -math.inf
 
         # Réservé au fil du moteur.
-        self._transport: Transport | None = None
+        self._output: LightOutput | None = None
         self._reported = _OFF
         self._next_image = -math.inf
+        self._check_at = -math.inf
+        self._idle = False  # en pause sans fil, personne ne touchant au PC
 
     @property
     def wanted(self) -> bool:
@@ -114,6 +139,17 @@ class LightingEngine:
             self._rk_running = running
             self._retry_at = -math.inf
             self._changed.notify_all()
+
+    def set_cable(self, present: bool) -> None:
+        """Câble branché ou non. Le brancher y ramène l'éclairage ; le débrancher se voit à l'envoi suivant."""
+        with self._changed:
+            if present == self._cable:
+                return
+            self._cable = present
+            if present:
+                self._to_cable = True
+                self._retry_at = -math.inf
+                self._changed.notify_all()
 
     def release(self, timeout_s: float = 2.0) -> bool:
         """Met en pause jusqu'à `resume`. Vrai une fois le clavier fermé."""
@@ -161,6 +197,11 @@ class LightingEngine:
             return _RK_RUNNING
         return None
 
+    def _interrupted(self) -> bool:
+        """Vrai si le clavier doit être fermé au plus vite. Consultée par la sortie, dans le fil du moteur."""
+        with self._changed:
+            return self._blocked() is not None or self._drop or self._to_cable
+
     # --- Fil du moteur ---
 
     def _run(self) -> None:
@@ -174,13 +215,15 @@ class LightingEngine:
 
     def _step(self) -> bool:
         """Avance d'une action : fermer, attendre, ouvrir ou envoyer. Faux quand le fil doit finir."""
+        wireless = self._output is not None and self._output.wireless
         with self._changed:
             blocked = self._blocked()
             closing = self._closing
-            drop = self._drop
-        if self._transport is not None and (blocked or drop):
-            self._close_transport()
+            leave = self._drop or (wireless and self._to_cable)
+        if self._output is not None and (blocked or leave):
+            self._close_output()
         if blocked:
+            self._idle = False
             self._report(blocked)
             if closing:
                 return False
@@ -191,14 +234,20 @@ class LightingEngine:
                 return True
             if self._blocked() or self._drop:
                 return True
-            if self._transport is None:
+            if self._to_cable:
+                self._idle = False  # par câble, l'éclairage ne s'arrête jamais seul
+            if self._idle:
+                self._changed.wait(_WATCH_S)
+            elif self._output is None:
                 delay = max(self._resume_at, self._retry_at) - self._clock()
                 if delay > 0:
                     self._changed.wait(delay)
                     return True
             settings = self._settings
 
-        if self._transport is None:
+        if self._idle:
+            self._idle = self._idle_s() >= _IDLE_S
+        elif self._output is None:
             self._open()
         elif (delay := self._next_image - self._clock()) > 0:
             # 40 ms au plus, donc sans surveiller les ordres. Condition.wait est trop imprécis sous Windows
@@ -209,6 +258,9 @@ class LightingEngine:
         return True
 
     def _open(self) -> None:
+        self._idle = False
+        with self._changed:
+            self._to_cable = False  # avant la recherche : un câble branché pendant qu'elle dure en demande une autre
         selection = self._device_source()
         if selection.status != "ready":
             self._retry_later(selection.status)
@@ -220,23 +272,46 @@ class LightingEngine:
             self._held = True
             self._holds += 1
         try:
-            self._transport = self._transport_factory(selection.device)
-        except DeviceGone:
+            self._output = self._output_factory(selection.device, self._interrupted)
+        except DeviceGone as error:
+            abandoned = self._interrupted()
             self._set_free()
-            self._retry_later("open")
+            if not abandoned:  # sinon ce n'est pas une panne : rien à annoncer, et rien à attendre
+                self._retry_later(_reason(error))
+            return
+        self._check_at = self._clock() + _CHECK_S
 
     def _send(self, settings: LightSettings) -> None:
         begin = self._clock()
-        colors = render(settings, self._phase.now(), self._ripples.current())
-        report = lighting_packet({key.led: color for key, color in zip(KEYS, colors, strict=True)})
-        try:
-            self._transport.send(report)
-        except DeviceGone:
-            self._close_transport()
-            self._retry_later("open")
+        wireless = self._output.wireless
+        if wireless and self._idle_s() >= _IDLE_S:
+            self._idle = True
+            self._close_output()
+            self._report_unless_blocked(_IDLE)
             return
-        self._next_image = max(self._clock() + _GAP_S, begin + _PERIOD_S)
-        self._report_unless_blocked(_ON)
+        if wireless and begin >= self._check_at:
+            self._check()
+            return
+        colors = render(settings, self._phase.now(), self._ripples.current())
+        try:
+            self._output.show({key.led: color for key, color in zip(KEYS, colors, strict=True)}, settings.still)
+        except DeviceGone as error:
+            self._close_output()
+            self._retry_later(_reason(error))
+            return
+        # Sans fil, la sortie a déjà laissé une pause après chaque paquet.
+        gap = 0 if wireless else _GAP_S
+        self._next_image = max(self._clock() + gap, begin + _PERIOD_S)
+        self._report_unless_blocked(_WIRELESS if wireless else _ON)
+
+    def _check(self) -> None:
+        """Rouvre le récepteur, ce qui redemande si le clavier répond : il accepte les images même sans clavier."""
+        self._close_output(going_on=True)
+        try:
+            self._open()
+        finally:
+            if self._output is None:
+                self._ripples.clear()
 
     def _retry_later(self, reason: str) -> None:
         with self._changed:
@@ -249,18 +324,19 @@ class LightingEngine:
                 self._wanted = False
                 self._off = _FAILED
             off = self._off
-        if self._transport is not None:
-            self._close_transport()
+        if self._output is not None:
+            self._close_output()
         elif self._held:
             self._set_free()
         # Annoncé même si « on » ne l'a jamais été : sinon la page se croirait allumée.
         self._report(off, force=True)
 
-    def _close_transport(self) -> None:
-        self._ripples.clear()  # l'éclairage s'arrête : aucune touche ne reste en mémoire
-        transport, self._transport = self._transport, None
+    def _close_output(self, going_on: bool = False) -> None:
+        if not going_on:
+            self._ripples.clear()  # l'éclairage s'arrête : aucune touche ne reste en mémoire
+        output, self._output = self._output, None
         try:
-            transport.close()
+            output.close()
         except Exception:
             log.exception("fermeture du clavier en erreur")
         finally:

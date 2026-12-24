@@ -346,7 +346,8 @@ def prepare(window):
     timer, goal = QTimer(window, interval=10), []
 
     def look():
-        light = window.lighting._engine._transport
+        output = window.lighting._engine._output
+        light = output and output._transport
         if light is None or not light.count:
             return
         if not goal:

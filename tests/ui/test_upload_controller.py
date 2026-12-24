@@ -3,6 +3,7 @@ import threading
 import pytest
 from PIL import Image
 
+from rk_gifboard.lighting.output import WiredOutput
 from rk_gifboard.lighting.settings import LightSettings
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
 from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, LatestTransport, accept, reject
@@ -239,7 +240,11 @@ class OneKeyboard:
         self.on_light = lambda: None
         self.rk = lambda: False
         self.lighting = LightingController(
-            lambda: Selection("ready", S98), lambda device: self.open("light"), lambda: self.rk(), FakeListener
+            lambda: Selection("ready", S98),
+            lambda device, interrupted: WiredOutput(self.open("light")),
+            lambda: self.rk(),
+            FakeListener,
+            lambda: 0.0,
         )
         self.freeing = threading.Event()
         self.controller = UploadController(

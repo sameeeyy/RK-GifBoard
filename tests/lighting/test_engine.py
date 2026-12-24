@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from threading import Condition, Event, Thread
 from types import SimpleNamespace
@@ -8,19 +9,24 @@ import pytest
 from rk_gifboard.lighting import engine as engine_module
 from rk_gifboard.lighting.engine import LightingEngine
 from rk_gifboard.lighting.layout import KEYS
+from rk_gifboard.lighting.output import WiredOutput, open_output
 from rk_gifboard.lighting.reactive import Ripples
-from rk_gifboard.lighting.settings import REACTIVE, LightSettings, Phase, render
-from rk_gifboard.protocol.discovery import KNOWN_VERSION, PID_WIRED, DeviceInfo, Selection
+from rk_gifboard.lighting.settings import PAINTED, REACTIVE, LightSettings, Phase, render
+from rk_gifboard.protocol.discovery import KNOWN_VERSION, PID_WIRED, PID_WIRELESS, DeviceInfo, Selection
 from rk_gifboard.protocol.packets import lighting_packet
 from rk_gifboard.protocol.transport import DeviceGone, LatestTransport
+from rk_gifboard.protocol.wireless import KeyboardAsleep, NotAnS98
 
 DEVICE = DeviceInfo(b"simule", PID_WIRED, KNOWN_VERSION, 0xFF02, 2, 520, 8)
+RECEIVER = DeviceInfo(b"recepteur-%d" % os.getpid(), PID_WIRELESS, 0x0100, 0xFF02, 2, 0, 64)
 READY = Selection("ready", DEVICE)
+NO_CABLE = Selection("ready", RECEIVER)
 ABSENT = Selection("absent", None)
 WAVES = LightSettings("waves", ((255, 0, 0), (0, 0, 255)))
 BLACK = LightSettings("waves", ((255, 0, 0), (0, 0, 255)), brightness=0)
 ON, OFF, PAUSED = ("on", ""), ("off", ""), ("paused", "")
 FAILED = ("off", "error")
+WIRELESS, ASLEEP, IDLE = ("on", "wireless"), ("waiting", "asleep"), ("waiting", "idle")
 
 
 def packet(settings, hits=()):
@@ -53,6 +59,37 @@ class Keyboard(LatestTransport):
             self.bench.changed.notify_all()
 
 
+class Receiver:
+    """Sortie sans fil simulée : note ses images et vérifie qu'elle est bien fermée une seule fois."""
+
+    wireless = True
+
+    def __init__(self, bench):
+        self.bench = bench
+        self.images = []  # couleurs, dessin fixe ou non
+        self.closes = 0
+
+    @property
+    def count(self):
+        return len(self.images)
+
+    @property
+    def closed(self):
+        return self.closes > 0
+
+    def show(self, colors, still):
+        assert not self.closed, "envoi après la fermeture"
+        self.bench.on_send(self)
+        with self.bench.changed:
+            self.images.append((dict(colors), still))
+            self.bench.changed.notify_all()
+
+    def close(self):
+        with self.bench.changed:
+            self.closes += 1
+            self.bench.changed.notify_all()
+
+
 class Bench:
     """Un moteur, ses claviers simulés et tout ce qu'il a annoncé."""
 
@@ -65,9 +102,12 @@ class Bench:
         self.on_send = lambda keyboard: None
         self.on_open = lambda: None
         self.listener = lambda state, reason: None
+        self.idle = 0.0  # secondes depuis la dernière action sur le PC
         phase = Phase(clock=lambda: 0.0)
         self.ripples = Ripples(phase)
-        self.engine = LightingEngine(self.search, self.open, self.state, phase, self.ripples, retry_s=0.02)
+        self.engine = LightingEngine(
+            self.search, self.open, self.state, phase, self.ripples, lambda: self.idle, retry_s=0.02
+        )
 
     def search(self):
         with self.changed:
@@ -75,14 +115,16 @@ class Bench:
             self.changed.notify_all()
             return self.selection
 
-    def open(self, device):
-        assert device is DEVICE
+    def open(self, device, interrupted):
+        assert device in (DEVICE, RECEIVER)
         assert all(keyboard.closed for keyboard in self.keyboards), "clavier ouvert deux fois"
+        self.interrupted = interrupted
         self.on_open()
+        keyboard = Keyboard(self) if device is DEVICE else Receiver(self)
         with self.changed:
-            self.keyboards.append(Keyboard(self))
+            self.keyboards.append(keyboard)
             self.changed.notify_all()
-            return self.keyboards[-1]
+        return WiredOutput(keyboard) if device is DEVICE else keyboard
 
     def state(self, state, reason):
         with self.changed:
@@ -478,7 +520,13 @@ def test_rhythm(monkeypatch, write_s, starts):
     monkeypatch.setattr(engine_module, "time", SimpleNamespace(sleep=sleep))
     phase = Phase(clock=lambda: 0.0)
     engine = LightingEngine(
-        lambda: READY, lambda device: Slow(), lambda *state: None, phase, Ripples(phase), clock=lambda: now[0]
+        lambda: READY,
+        lambda device, interrupted: WiredOutput(Slow()),
+        lambda *state: None,
+        phase,
+        Ripples(phase),
+        lambda: 0.0,
+        clock=lambda: now[0],
     )
     engine._settings, engine._wanted = WAVES, True
     for _ in range(20):
@@ -544,7 +592,7 @@ def test_error_while_closing_is_logged(caplog):
             raise RuntimeError("panne à la fermeture")
 
     keyboard = Stubborn(bench)
-    bench.engine._transport_factory = lambda device: keyboard
+    bench.engine._output_factory = lambda device, interrupted: WiredOutput(keyboard)
     bench.engine.start(WAVES)
     bench.until_state(ON)
     assert bench.engine.release() is True
@@ -604,3 +652,347 @@ def test_close_from_every_situation(bench, situation):
         bench.engine.release() if situation == "paused" else bench.engine.stop()
     bench.engine.close()
     assert not engine_threads(bench)
+
+
+# --- Sans fil ---
+
+
+@pytest.fixture
+def wireless(bench, monkeypatch):
+    """Le même banc sans câble. La vérification du clavier, qui cacherait un ordre oublié, a ses propres tests."""
+    monkeypatch.setattr(engine_module, "_WATCH_S", 0.02)
+    monkeypatch.setattr(engine_module, "_CHECK_S", float("inf"))
+    bench.selection = NO_CABLE
+    return bench
+
+
+def test_lights_through_the_receiver(wireless):
+    wireless.engine.start(WAVES)
+    wireless.until_images()
+    wireless.until_state(WIRELESS)
+    colors = {key.led: color for key, color in zip(KEYS, render(WAVES, 0.0, ()), strict=True)}
+    assert wireless.keyboards[0].images[0] == (colors, False)
+    wireless.engine.stop()
+    assert wireless.keyboards[0].closed
+    wireless.until_state(OFF)
+    assert wireless.states == [WIRELESS, OFF]
+
+
+def test_a_drawing_is_announced_as_still(wireless):
+    wireless.engine.start(LightSettings(PAINTED, ((255, 0, 0),), keys=((9, 200, 9),) * len(KEYS)))
+    wireless.until_images()
+    assert all(still for _, still in wireless.keyboards[0].images)
+
+
+@pytest.mark.parametrize(
+    "error, state",
+    [(KeyboardAsleep, ASLEEP), (NotAnS98, ("waiting", "not_s98")), (DeviceGone, ("waiting", "open"))],
+)
+def test_waits_for_the_wireless_keyboard_then_starts_alone(wireless, error, state):
+    def refused():
+        raise error
+
+    wireless.on_open = refused
+    wireless.engine.start(WAVES)
+    wireless.until_state(state)
+    searches = wireless.searches
+    wireless.until(lambda: wireless.searches >= searches + 3)
+    wireless.on_open = lambda: None
+    wireless.until_state(WIRELESS)
+    assert wireless.states == [state, WIRELESS]
+
+
+def test_a_keyboard_switched_off_later_is_noticed(wireless, monkeypatch):
+    """Le récepteur accepte les images même sans clavier : il faut lui reposer la question."""
+    monkeypatch.setattr(engine_module, "_CHECK_S", 0.1)
+    wireless.engine.start(WAVES)
+    wireless.until_state(WIRELESS)
+    wireless.until(lambda: len(wireless.keyboards) >= 3)  # rien n'est annoncé tant qu'il répond
+    assert wireless.states == [WIRELESS]
+
+    def asleep():
+        raise KeyboardAsleep
+
+    wireless.on_open = asleep
+    wireless.until_state(ASLEEP)
+    wireless.on_open = lambda: None
+    wireless.until_state(WIRELESS)
+    assert wireless.states == [WIRELESS, ASLEEP, WIRELESS]
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_the_check_keeps_the_waves_only_if_the_light_goes_on(wireless, monkeypatch, answers):
+    monkeypatch.setattr(engine_module, "_CHECK_S", 0.3)
+    wireless.engine.start(LightSettings(REACTIVE, ((255, 0, 0),)))
+    wireless.until_images()
+    wireless.ripples.hit(40)
+
+    def asleep():
+        raise KeyboardAsleep
+
+    if answers:
+        wireless.until(lambda: len(wireless.keyboards) == 2)
+        assert wireless.ripples.current()
+    else:
+        wireless.on_open = asleep
+        wireless.until_state(ASLEEP)
+        wireless.until(lambda: wireless.ripples.current() == ())
+
+
+def test_the_cable_is_never_checked(bench, monkeypatch):
+    monkeypatch.setattr(engine_module, "_CHECK_S", 0.0)
+    bench.engine.start(WAVES)
+    bench.until_images(5)
+    assert len(bench.keyboards) == 1
+
+
+def test_plugging_the_cable_moves_the_light_to_it(wireless):
+    wireless.engine.set_cable(False)
+    wireless.engine.start(WAVES)
+    wireless.until_images()
+    wireless.selection = READY
+    wireless.engine.set_cable(True)
+    wireless.until_state(ON)
+    assert wireless.keyboards[0].closed and wireless.keyboards[1].last == packet(WAVES)
+    wireless.engine.set_cable(True)
+    wireless.until_images()
+    assert len(wireless.keyboards) == 2 and wireless.states == [WIRELESS, ON]
+
+
+def test_the_same_cable_state_changes_nothing(wireless):
+    wireless.engine.set_cable(True)
+    wireless.engine.start(WAVES)
+    wireless.until_images()
+    wireless.engine.set_cable(True)
+    wireless.until_images()
+    assert len(wireless.keyboards) == 1
+
+
+def test_cable_seen_first_by_the_window_does_not_loop(wireless):
+    """La fenêtre voit le câble, mais la recherche du moteur ne le trouve pas encore."""
+    wireless.engine.start(WAVES)
+    wireless.until_images()
+    wireless.engine.set_cable(True)
+    wireless.until(lambda: len(wireless.keyboards) == 2)
+    wireless.until_images()
+    assert len(wireless.keyboards) == 2
+
+
+def test_unplugging_the_cable_falls_back_to_the_receiver(bench):
+    def unplugged(keyboard):
+        if keyboard is bench.keyboards[0] and keyboard.count == 2:
+            bench.selection = NO_CABLE
+            raise DeviceGone
+
+    bench.engine.set_cable(True)
+    bench.on_send = unplugged
+    bench.engine.start(WAVES)
+    bench.until_state(WIRELESS)
+    assert bench.keyboards[0].closed
+    assert bench.states == [ON, ("waiting", "open"), WIRELESS]
+
+
+def test_plugging_the_cable_does_not_wait_for_the_next_try(wireless):
+    def asleep():
+        raise KeyboardAsleep
+
+    wireless.engine._retry_s = 60
+    wireless.on_open = asleep
+    wireless.engine.start(WAVES)
+    wireless.until_state(ASLEEP)
+    wireless.on_open, wireless.selection = lambda: None, READY
+    wireless.engine.set_cable(True)
+    wireless.until_state(ON)
+
+
+@pytest.mark.parametrize("action", ["stop", "release", "set_cable"])
+def test_a_long_opening_gives_way_without_being_a_fault(wireless, action):
+    """Le clavier dort et les questions durent : dès qu'on demande le clavier, l'ouverture est abandonnée."""
+    reached = Event()
+
+    def questions():
+        reached.set()
+        with wireless.changed:
+            while not wireless.interrupted():
+                wireless.changed.wait(0.01)
+        raise DeviceGone("ouverture abandonnée")
+
+    wireless.engine._retry_s = 60  # un abandon n'est pas une panne : il ne retarde pas l'ouverture suivante
+    wireless.on_open = questions
+    wireless.engine.start(WAVES)
+    assert reached.wait(10)
+    begin = time.monotonic()
+    if action == "set_cable":
+        wireless.selection, wireless.on_open = READY, lambda: None
+        wireless.engine.set_cable(True)
+    else:
+        assert getattr(wireless.engine, action)() is (True if action == "release" else None)
+        assert time.monotonic() - begin < 1
+        if action == "release":
+            wireless.until_state(PAUSED)
+        wireless.on_open = lambda: None
+        wireless.engine.start(WAVES)
+        wireless.engine.resume()
+    wireless.until_state(ON if action == "set_cable" else WIRELESS)
+    assert time.monotonic() - begin < 10
+    assert all(reason != "open" for _, reason in wireless.states)
+
+
+class SilentReceiver:
+    """Poignée HID d'un récepteur dont le clavier ne répond jamais."""
+
+    def __init__(self):
+        self.asked, self.closed = Event(), False
+
+    def open_path(self, path):
+        pass
+
+    def set_nonblocking(self, on):
+        pass
+
+    def write(self, report):
+        self.asked.set()
+        return len(report)
+
+    def read(self, size, timeout_ms):
+        time.sleep(timeout_ms / 1000)
+        return []
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("action", ["stop", "release", "close"])
+def test_the_real_opening_is_cut_short(bench, monkeypatch, action):
+    import hid
+
+    handle = SilentReceiver()
+    monkeypatch.setattr(hid, "device", lambda: handle)
+    bench.selection = NO_CABLE
+    bench.engine._output_factory = open_output
+    bench.engine.start(WAVES)
+    assert handle.asked.wait(10)
+    begin = time.monotonic()
+    result = getattr(bench.engine, action)()
+    assert time.monotonic() - begin < 1
+    assert handle.closed and result is (True if action == "release" else None)
+    if action == "release":
+        bench.until_state(PAUSED)
+    else:
+        bench.never(lambda: bench.states)  # rien n'avait encore été annoncé
+
+
+def test_release_during_an_image_asks_to_abandon_it(wireless):
+    seen = []
+
+    def long_image(receiver):
+        reached.set()
+        with wireless.changed:
+            while not wireless.interrupted():
+                wireless.changed.wait(0.01)
+        seen.append(True)
+
+    reached = Event()
+    wireless.on_send = long_image
+    wireless.engine.start(WAVES)
+    assert reached.wait(10)
+    assert not wireless.interrupted()
+    assert wireless.engine.release() is True
+    assert seen == [True] and wireless.keyboards[0].closed
+    wireless.until_state(PAUSED)
+    assert wireless.states == [PAUSED]
+
+
+@pytest.mark.parametrize("still", [False, True])
+def test_idle_pauses_the_receiver_until_the_next_action(wireless, still):
+    settings = LightSettings(PAINTED, ((255, 0, 0),), keys=((9, 9, 200),) * len(KEYS)) if still else WAVES
+    wireless.idle = 299.9
+    wireless.engine.start(settings)
+    wireless.until_images()
+    wireless.idle = 300.0
+    wireless.until_state(IDLE)
+    assert wireless.keyboards[0].closed
+    searches = wireless.searches
+    wireless.never(lambda: len(wireless.keyboards) > 1 or wireless.searches != searches)
+    wireless.idle = 0.0
+    wireless.until_state(WIRELESS)
+    assert wireless.states == [WIRELESS, IDLE, WIRELESS]
+
+
+def test_an_action_is_noticed_within_a_second_without_a_busy_loop():
+    """Avec les vrais délais, en comptant les questions posées à Windows."""
+    bench, asked = Bench(), []
+    bench.selection, bench.idle = NO_CABLE, 400.0
+    bench.engine._idle_s = lambda: asked.append(1) or bench.idle
+    bench.engine.start(WAVES)
+    bench.until_state(IDLE)
+    asked.clear()
+    time.sleep(0.6)
+    assert 1 <= len(asked) <= 4
+    begin, bench.idle = time.monotonic(), 0.0
+    bench.until_state(WIRELESS)
+    assert time.monotonic() - begin < 1
+    bench.engine.close()
+
+
+def test_idle_never_stops_the_cable(bench):
+    bench.idle = 100_000.0
+    bench.engine.start(WAVES)
+    bench.until_images(5)
+    assert bench.states == [ON]
+
+
+def test_the_cable_ends_the_idle_pause(wireless):
+    wireless.idle = 400.0
+    wireless.engine.start(WAVES)
+    wireless.until_state(IDLE)
+    wireless.selection = READY
+    wireless.engine.set_cable(True)
+    wireless.until_state(ON)
+    assert wireless.states == [IDLE, ON]
+
+
+@pytest.mark.parametrize("action", ["stop", "release", "close"])
+def test_leaving_the_idle_pause(wireless, action, monkeypatch):
+    monkeypatch.setattr(engine_module, "_WATCH_S", 30)
+    wireless.idle = 400.0
+    wireless.engine.start(WAVES)
+    wireless.until_state(IDLE)
+    begin = time.monotonic()
+    getattr(wireless.engine, action)()
+    wireless.until_state(PAUSED if action == "release" else OFF)
+    assert time.monotonic() - begin < 1
+    if action == "release":
+        wireless.engine.resume()
+        wireless.until_state(IDLE)
+
+
+@pytest.mark.parametrize("packets, period", [(1, 0.040), (2, 0.040), (3, 0.040), (8, 0.104)])
+def test_wireless_rhythm(monkeypatch, packets, period):
+    """La pause après chaque paquet suffit : quelques touches allumées partent à 25 images/s."""
+    now, begun = [1000.0], []
+
+    class Paced(Receiver):
+        def show(self, colors, still):
+            begun.append(now[0] - 1000)
+            now[0] += packets * 0.013
+
+    def sleep(delay):
+        now[0] += delay
+
+    monkeypatch.setattr(engine_module, "time", SimpleNamespace(sleep=sleep))
+    phase = Phase(clock=lambda: 0.0)
+    engine = LightingEngine(
+        lambda: NO_CABLE,
+        lambda device, interrupted: Paced(None),
+        lambda *state: None,
+        phase,
+        Ripples(phase),
+        lambda: 0.0,
+        clock=lambda: now[0],
+    )
+    engine._settings, engine._wanted = WAVES, True
+    for _ in range(20):
+        if len(begun) < 4:
+            engine._step()
+    assert begun == pytest.approx([n * period for n in range(4)])

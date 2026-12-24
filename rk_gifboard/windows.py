@@ -1,4 +1,4 @@
-"""Petits appels à Windows : volume actuel, mise en veille, nom réservé, premier plan et utilisateur."""
+"""Petits appels à Windows : volume actuel, mise en veille, inactivité, nom réservé, premier plan et utilisateur."""
 
 import ctypes
 import getpass
@@ -22,6 +22,19 @@ def keep_awake() -> Iterator[None]:
         yield
     finally:
         set_state(_ES_CONTINUOUS)
+
+
+class _LastInput(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+def idle_seconds() -> float:
+    """Temps écoulé depuis la dernière action au clavier ou à la souris. Windows ne dit pas laquelle."""
+    last = _LastInput(cbSize=ctypes.sizeof(_LastInput))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
+        return 0.0
+    # Sur 32 bits comme `dwTime` : la différence reste juste quand le compteur repart de zéro, tous les 49,7 jours.
+    return ((ctypes.windll.kernel32.GetTickCount() - last.dwTime) & 0xFFFFFFFF) / 1000
 
 
 def allow_foreground() -> None:

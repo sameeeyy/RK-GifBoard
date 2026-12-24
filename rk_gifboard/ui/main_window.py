@@ -525,6 +525,7 @@ class MainWindow(QMainWindow):
             self._selection = self.controller.device_source()
             self._rk_running = self.controller.rk_software_running()
             self.lighting.set_rk_running(self._rk_running)
+            self.lighting.set_cable(self._selection.device is not None)
             self._refresh()
 
     def _blocked_reason(self) -> str:
@@ -542,7 +543,12 @@ class MainWindow(QMainWindow):
         busy = self.controller.busy
         reason = self._blocked_reason()
         connected = self._selection.device is not None
-        self.device_label.setText("S98 branché en USB" if connected else "S98 non disponible")
+        if connected:
+            self.device_label.setText("S98 branché en USB")
+        elif self._selection.status == "wireless_only":
+            self.device_label.setText("S98 en sans fil")
+        else:
+            self.device_label.setText("S98 non disponible")
         self.device_label.setToolTip(messages.describe(self._selection))
         self.time_button.setEnabled(connected and not busy and not self._rk_running)
         self.send_button.setEnabled(not reason and not busy)

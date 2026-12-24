@@ -15,10 +15,19 @@ from PySide6.QtWidgets import QApplication
 from ..history import UploadHistory
 from ..key_listener import KeyListener
 from ..library.store import LibraryStore
+from ..lighting.output import WiredOutput, open_output
 from ..lighting.store import LightingStore
-from ..protocol.discovery import DeviceInfo, Selection, list_devices, rk_software_running, select_device
+from ..protocol.discovery import (
+    DeviceInfo,
+    Selection,
+    list_devices,
+    rk_software_running,
+    select_device,
+    select_light_device,
+)
 from ..protocol.transport import FakeTransport, HidTransport, LatestTransport, accept
 from ..settings import KeyStore, Settings
+from ..windows import idle_seconds
 from . import style
 from .lighting_controller import LightingController
 from .main_window import MainWindow
@@ -65,14 +74,18 @@ def create_window(simulation: bool, tray: Tray | None = None) -> MainWindow:
     library = LibraryStore(data_folder() / "library")
     if simulation:
         fake = Selection("ready", DeviceInfo(b"simulation", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8))
-        find, rk_running = lambda: fake, lambda: False
-        open_light, open_screen = lambda device: LatestTransport(), lambda device: FakeTransport(_slow_accept)
+        find, find_light, rk_running = lambda: fake, lambda: fake, lambda: False
+        open_light, open_screen = (
+            lambda device, interrupted: WiredOutput(LatestTransport()),
+            lambda device: FakeTransport(_slow_accept),
+        )
         history_file, lighting_file = "simulation.json", "lighting-simulation.json"
     else:
-        find, rk_running = lambda: select_device(list_devices()), rk_software_running
-        open_light = open_screen = HidTransport
+        find, find_light = lambda: select_device(list_devices()), lambda: select_light_device(list_devices())
+        rk_running = rk_software_running
+        open_light, open_screen = open_output, HidTransport
         history_file, lighting_file = "history.json", "lighting.json"
-    lighting = LightingController(find, open_light, rk_running, KeyListener)
+    lighting = LightingController(find_light, open_light, rk_running, KeyListener, idle_seconds)
     controller = UploadController(
         find, open_screen, rk_running, free_keyboard=lighting.release, give_back=lighting.resume
     )

@@ -15,7 +15,8 @@ FAILURES = {
     "internal": "Une erreur imprévue a arrêté l'envoi. Débranchez puis rebranchez le clavier avant de réessayer.",
 }
 
-# Pourquoi l'éclairage allumé n'anime pas les touches. Le moteur réessaie seul.
+# Pourquoi l'éclairage allumé n'anime pas les touches : le moteur réessaie seul. « wireless » est une information :
+# les touches sont animées, par le récepteur.
 LIGHTING = {
     "rk_running": "Le logiciel RK est ouvert. Fermez-le et l'animation démarrera.",
     "unknown_version": "Version du clavier jamais essayée : l'animation est refusée.",
@@ -24,6 +25,10 @@ LIGHTING = {
     "unsupported": "L'appareil branché n'est pas pris en charge.",
     "open": "Clavier inaccessible : débranché, ou pris par un autre programme.",
     "paused": "En pause pendant un envoi au clavier.",
+    "wireless": "Par le récepteur sans fil : animation simplifiée pour ménager la batterie.",
+    "asleep": "Le clavier ne répond pas en sans fil : éteint, en veille ou hors de portée.",
+    "not_s98": "Le clavier relié au récepteur n'est pas un S98.",
+    "idle": "En pause sans fil : reprise dès que vous touchez au PC.",
 }
 
 LIGHTING_ERROR = "L'éclairage s'est arrêté à cause d'une erreur imprévue. Rallumez-le."

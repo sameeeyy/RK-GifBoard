@@ -8,10 +8,10 @@ from PySide6.QtCore import QObject, Qt, Signal
 
 from ..key_listener import KeyListener
 from ..lighting.engine import LightingEngine
+from ..lighting.output import OutputFactory
 from ..lighting.reactive import Ripples
 from ..lighting.settings import REACTIVE, LightSettings, Phase
-from ..protocol.discovery import DeviceInfo, Selection
-from ..protocol.transport import Transport
+from ..protocol.discovery import Selection
 
 log = logging.getLogger(__name__)
 
@@ -27,9 +27,10 @@ class LightingController(QObject):
     def __init__(
         self,
         device_source: Callable[[], Selection],
-        transport_factory: Callable[[DeviceInfo], Transport],
+        output_factory: OutputFactory,
         rk_software_running: Callable[[], bool],
         listener_factory: Callable[[Callable[[int], None]], KeyListener],
+        idle_s: Callable[[], float],
         parent: QObject | None = None,
     ):
         super().__init__(parent)
@@ -40,7 +41,9 @@ class LightingController(QObject):
         # En file d'attente : le moteur ne doit jamais attendre l'interface.
         self._announced.connect(self._on_announced, Qt.ConnectionType.QueuedConnection)
         self._resumed.connect(self._on_resumed, Qt.ConnectionType.QueuedConnection)
-        self._engine = LightingEngine(device_source, transport_factory, self._announced.emit, self.phase, self.ripples)
+        self._engine = LightingEngine(
+            device_source, output_factory, self._announced.emit, self.phase, self.ripples, idle_s
+        )
 
         self._reactive = False
         self._refused = False
@@ -69,6 +72,9 @@ class LightingController(QObject):
 
     def set_rk_running(self, running: bool) -> None:
         self._engine.set_rk_running(running)
+
+    def set_cable(self, present: bool) -> None:
+        self._engine.set_cable(present)
 
     def release(self) -> bool:
         """Met en pause. Vrai si le clavier est fermé ; dans tous les cas, `resume` doit suivre."""

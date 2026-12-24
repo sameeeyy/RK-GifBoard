@@ -790,6 +790,38 @@ def test_hint_says_the_drawing_can_be_clicked(bench, panel):
         assert panel.status.text() == ""
 
 
+def test_wireless_is_told_as_an_information(bench, panel):
+    text = "Par le récepteur sans fil : animation simplifiée pour ménager la batterie."
+    bench.reactive()
+    panel.set_on(True)
+    panel.set_state("on", "wireless")
+    assert panel.status.text() == text and panel.is_on()  # à la place de l'indication sur le clavier dessiné
+    panel.set_keys_refused(True)  # plus pressant
+    assert panel.status.text() == messages.KEYS_REFUSED
+    panel.set_keys_refused(False)
+    panel.set_state("on", "")
+    assert panel.status.text() == "Cliquez sur une touche dessinée pour essayer."
+    panel.set_state("on", "wireless")
+    panel.effect_buttons["fire"].click()
+    assert panel.status.text() == text
+    panel.switch.click()
+    assert panel.status.text() == ""
+
+
+@pytest.mark.parametrize(
+    "reason, text",
+    [
+        ("asleep", "Le clavier ne répond pas en sans fil : éteint, en veille ou hors de portée."),
+        ("not_s98", "Le clavier relié au récepteur n'est pas un S98."),
+        ("idle", "En pause sans fil : reprise dès que vous touchez au PC."),
+    ],
+)
+def test_wireless_waits_are_explained(panel, reason, text):
+    panel.set_on(True)
+    panel.set_state("waiting", reason)
+    assert panel.is_on() and panel.status.text() == text
+
+
 def test_click_makes_no_wave_in_the_other_modes(bench, panel):
     bench.stroke(8)
     bench.paint()
@@ -1080,6 +1112,7 @@ def test_unexpected_error_is_explained_until_the_light_is_switched_on_again(benc
 
 def test_every_waiting_reason_has_a_text():
     reasons = {status for status in get_args(Status) if status != "ready"} | {"rk_running", "open", "paused"}
+    reasons |= {"wireless", "asleep", "not_s98", "idle"}
     assert set(messages.LIGHTING) == reasons
     assert all(text.endswith(".") for text in messages.LIGHTING.values())
 

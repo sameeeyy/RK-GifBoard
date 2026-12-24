@@ -4,9 +4,10 @@ import threading
 import pytest
 from PIL import Image
 
-from rk_gifboard import key_listener, messages
+from rk_gifboard import key_listener, messages, windows
+from rk_gifboard.lighting import output
 from rk_gifboard.media.animation import Animation, Frame
-from rk_gifboard.protocol import discovery, transport
+from rk_gifboard.protocol import discovery, transport, wireless
 from rk_gifboard.protocol.packets import CMD_LIGHT
 from rk_gifboard.protocol.transport import FakeTransport, LatestTransport
 from rk_gifboard.ui import app
@@ -131,11 +132,15 @@ class Real:
     def __init__(self, qtbot, monkeypatch):
         # Ce que les simulations remplacent est bien ce que le programme utilise.
         assert app.list_devices is discovery.list_devices
-        assert app.HidTransport is transport.HidTransport
+        assert app.HidTransport is output.HidTransport is transport.HidTransport
         assert app.rk_software_running is discovery.rk_software_running
+        assert app.idle_seconds is windows.idle_seconds
+        self.idle = 0.0  # le PC des tests peut être inoccupé pour de vrai
+        monkeypatch.setattr(app, "idle_seconds", lambda: self.idle)
         self.steps, self.keyboards, self.rk = [], [], False
         monkeypatch.setattr(app, "list_devices", lambda: [S98])
         monkeypatch.setattr(app, "HidTransport", self.open)
+        monkeypatch.setattr(output, "HidTransport", self.open)
         monkeypatch.setattr(app, "rk_software_running", lambda: self.rk)
         self.window = app.create_window(simulation=False)
         self.window._device_timer.stop()  # seuls l'envoi et l'éclairage chercheront le logiciel RK
@@ -188,3 +193,34 @@ def test_real_light_and_upload_look_for_the_rk_software(real, qtbot):
         window.controller.set_time(S98)
     assert signal.args == ["rk_running"]
     assert real.steps == ["ouvre 0", "ferme 0"]
+
+
+def test_real_light_uses_the_receiver_only_without_the_cable(real, qtbot, monkeypatch):
+    receiver, opened = discovery.DeviceInfo(b"recepteur", 0x0150, 0x0100, 0xFF02, 0x0002, 0, 64), []
+
+    class Receiver:
+        def __init__(self, device, cancelled):
+            opened.append(device)
+
+        def send(self, report):
+            pass
+
+        def close(self):
+            opened.append("fermé")
+
+    assert output.WirelessTransport is wireless.WirelessTransport
+    monkeypatch.setattr(output, "WirelessTransport", Receiver)
+    monkeypatch.setattr(app, "list_devices", lambda: [receiver])
+    window = real.window
+    window.refresh_device()
+    window.lighting_panel.set_on(True)
+    qtbot.waitUntil(lambda: window.lighting_panel.status.text() == messages.LIGHTING["wireless"])
+    assert opened == [receiver] and real.steps == []
+    assert window.device_label.text() == "S98 en sans fil"
+    real.idle = 300.0
+    qtbot.waitUntil(lambda: window.lighting_panel.status.text() == messages.LIGHTING["idle"])
+
+    monkeypatch.setattr(app, "list_devices", lambda: [receiver, S98])
+    window.refresh_device()
+    qtbot.waitUntil(lambda: real.steps == ["ouvre 0"] and real.keyboards[0].sent != [])
+    assert opened == [receiver, "fermé"]
