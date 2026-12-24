@@ -38,6 +38,7 @@ _PREVIEW_MS = 40  # même rythme que le clavier
 _SAVE_MS = 500
 _MAX_COLORS = 4
 _UNDO_STEPS = 50
+_TRY_HINT = "Cliquez sur une touche dessinée pour essayer."
 _BLACK: Color = (0, 0, 0)
 _DIRECTIONS = (
     ("left", "←", "Vers la gauche"),
@@ -307,6 +308,7 @@ class LightingPanel(QWidget):
         # Écrit ici : au minimum, un curseur neuf ne signale aucun changement.
         self.brightness_label.setText(f"{settings.brightness} %")
         self._show_preset()
+        self._show_status()
 
     def _load_ambience(self, settings: LightSettings) -> None:
         """Les réglages qui ne servent pas à « Mes touches »."""
@@ -530,11 +532,16 @@ class LightingPanel(QWidget):
     def set_keys_refused(self, refused: bool) -> None:
         """L'effet réactif est allumé, mais Windows ne laisse pas lire les touches."""
         self._keys_refused = refused
-        self._show_reason(self._reason)
+        self._show_status()
 
     def _show_reason(self, text: str) -> None:
         self._reason = text
-        self.status.setText(text or (messages.KEYS_REFUSED if self._keys_refused else ""))
+        self._show_status()
+
+    def _show_status(self) -> None:
+        """Le plus pressant d'abord. Sans rien à signaler, dit que le clavier dessiné répond aux clics."""
+        hint = _TRY_HINT if self.settings().effect == REACTIVE else ""
+        self.status.setText(self._reason or (messages.KEYS_REFUSED if self._keys_refused else hint))
 
     # --- Aperçu ---
 

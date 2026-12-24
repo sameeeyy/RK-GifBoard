@@ -120,8 +120,9 @@ class LightingController(QObject):
         lit = self._reactive and self._state[0] == "on" and self._engine.wanted
         with self._listening_lock:
             wanted = lit and not self._released
-            # Après un refus, pas de nouvel essai avant que l'écoute soit de nouveau demandée.
-            if wanted and not self._listening and not self._refused:
+            # Demandé même si l'écoute semble en cours : elle a pu finir d'elle-même. Après un refus, pas de nouvel
+            # essai avant qu'elle ait été arrêtée, puis de nouveau voulue.
+            if wanted and not self._refused:
                 self._listening = self._listener.start()
             refused = wanted and not self._listening
         if not wanted:

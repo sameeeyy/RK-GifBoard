@@ -26,6 +26,8 @@ class FakeListener:
         self.on_stop = lambda: None
 
     def start(self):
+        if self.listening:
+            return True
         self.starts += 1
         self.listening = not self.refuse
         return self.listening
@@ -294,6 +296,19 @@ def test_changing_a_setting_starts_listening_once(bench):
     for size in (10, 20, 30):
         bench.lighting.update(LightSettings(REACTIVE, TYPING.colors, size=size))
     assert bench.listener.listening and bench.listener.starts == 1
+
+
+def test_a_listener_that_ended_alone_is_started_again(bench):
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    bench.listener.listening = False
+    bench.lighting.update(LightSettings(REACTIVE, TYPING.colors, size=10))
+    assert bench.listener.listening and bench.refusals == []
+
+    bench.listener.listening, bench.listener.refuse = False, True
+    for size in (20, 30):
+        bench.lighting.update(LightSettings(REACTIVE, TYPING.colors, size=size))
+    assert bench.refusals == [True] and bench.listener.starts == 3  # refusé une fois, pas redemandé
 
 
 def test_release_from_the_upload_thread_stops_listening(bench):

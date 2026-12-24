@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from typing import get_args
 
@@ -741,6 +742,52 @@ def test_click_makes_a_wave_with_the_light_off(bench, panel):
     bench.stroke(2, 62)  # un glissé ne compte que pour la première touche
     assert bench.struck() == [position(8), position(2)]
     assert panel.settings() == settings and panel.state.painting == UNPAINTED
+
+
+@pytest.mark.parametrize("effect", [REACTIVE, PAINTED])
+def test_damaged_current_keys_do_not_erase_the_painting(bench, panel, effect):
+    panel.show()
+    bench.paint()
+    bench.edit(RED)
+    bench.stroke(8)
+    drawn = panel.settings().keys
+    if effect == REACTIVE:
+        bench.reactive("Mes touches")
+    shown = panel.settings()
+    panel.hide()
+    data = json.loads(bench.file.read_text(encoding="utf-8"))
+    data["current"]["keys"] = data["current"]["keys"][:-1]
+    bench.file.write_text(json.dumps(data), encoding="utf-8")
+
+    again = bench.open()
+    assert again.settings() == shown and again.state.painting == drawn
+    again.show()
+    again.speed.setValue(20)
+    again.hide()
+    assert bench.store.load().painting == drawn
+
+
+def test_hint_says_the_drawing_can_be_clicked(bench, panel):
+    hint = "Cliquez sur une touche dessinée pour essayer."
+    assert panel.status.text() == ""
+    bench.reactive()
+    assert panel.status.text() == hint
+    panel.set_on(True)
+    for state, reason, text in (
+        ("on", "", hint),
+        ("waiting", "absent", messages.LIGHTING["absent"]),
+        ("off", "error", messages.LIGHTING_ERROR),
+    ):
+        panel.set_state(state, reason)
+        assert panel.status.text() == text
+    panel.set_state("on", "")
+    panel.set_keys_refused(True)
+    assert panel.status.text() == messages.KEYS_REFUSED
+    panel.set_keys_refused(False)
+    assert panel.status.text() == hint
+    for effect in ("fire", PAINTED):
+        panel.effect_buttons[effect].click()
+        assert panel.status.text() == ""
 
 
 def test_click_makes_no_wave_in_the_other_modes(bench, panel):

@@ -81,15 +81,17 @@ class LightingStore:
         if not isinstance(data, dict):
             data = {}
         looks = _looks(data.get("looks"))
+        painting = _painting(data.get("painting"))
         first = looks.get("aurora") or default_look("aurora")
         return LightingState(
-            current=_settings(data.get("current")) or LightSettings("aurora", first.colors, direction=first.direction),
+            current=_settings(data.get("current"), painting)
+            or LightSettings("aurora", first.colors, direction=first.direction),
             presets=_presets(data.get("presets")),
             restore=data.get("restore") is True,
             tray_explained=data.get("tray_explained") is True,
             looks=looks,
             recent=_recent(data.get("recent")),
-            painting=_painting(data.get("painting")),
+            painting=painting,
             brush=_brush(data.get("brush")),
         )
 
@@ -104,15 +106,19 @@ class LightingStore:
             log.warning("Réglages de l'éclairage non enregistrés", exc_info=True)
 
 
-def _settings(data: object) -> LightSettings | None:
-    """None si une valeur manque ou ne convient pas. Les champs nés après la 1.1 prennent leur valeur d'origine."""
+def _settings(data: object, painting: tuple[Color, ...] | None = None) -> LightSettings | None:
+    """None si une valeur manque ou ne convient pas. Les champs nés après la 1.1 prennent leur valeur d'origine.
+
+    `painting` remplace un dessin abîmé. Sans lui, un tel préréglage de « Mes touches » est refusé."""
     try:
         effect = data["effect"]
         ground = _layer(data.get("ground")) if effect == REACTIVE else None
-        if effect == PAINTED:
+        if effect == PAINTED and painting is None:
             keys = data["keys"]
+        elif effect == PAINTED or (ground and ground.effect == PAINTED):
+            keys = _painting(data.get("keys"), painting or _UNPAINTED)
         else:
-            keys = _painting(data.get("keys")) if ground and ground.effect == PAINTED else ()
+            keys = ()
         settings = LightSettings(
             effect,
             data["colors"],
@@ -182,12 +188,12 @@ def _recent(data: object) -> tuple[Color, ...]:
     return _newest(colors)
 
 
-def _painting(data: object) -> tuple[Color, ...]:
-    """Tout noir s'il manque ou ne convient pas."""
+def _painting(data: object, otherwise: tuple[Color, ...] = _UNPAINTED) -> tuple[Color, ...]:
+    """`otherwise`, tout noir par défaut, s'il manque ou ne convient pas."""
     try:
         return LightSettings(PAINTED, (_WHITE,), keys=data).keys
     except ValueError:
-        return _UNPAINTED
+        return otherwise
 
 
 def _brush(data: object) -> Color:
