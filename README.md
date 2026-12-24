@@ -99,7 +99,7 @@ Without a USB cable, the light goes through the keyboard's **2.4 GHz receiver** 
 
 Wireless has limits:
 
-- When the whole keyboard is lit, the animation is less smooth: 7 to 8 images per second, against 25 with the cable.
+- When the whole keyboard is lit, the animation is less smooth: about 16 images per second, against 25 with the cable.
 - A moving image has 6 colours at most, a « Mes touches » painting up to 25.
 - After 5 minutes without touching the PC, the light pauses to save the battery. It comes back at your first action.
 - Sending a GIF and setting the clock still need the cable.

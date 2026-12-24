@@ -73,6 +73,17 @@ préréglage de la version 1.1 perdu.
 | 12 touches, 2 couleurs | 2 | 24,7 |
 | 3 touches | 1 | 24,7 |
 
+**Second essai, le même jour**, une vague de 6 couleurs sur tout le clavier, avec des pauses plus courtes que les 12 ms
+du logiciel RK. L'utilisateur a jugé les quatre vagues propres, sans touche figée ni mauvaise couleur, et la frappe
+normale ensuite.
+
+| Pause après chaque paquet | Images/s |
+|---|---|
+| 12 ms | 7,4 |
+| 9 ms | 9,3 |
+| 6 ms | 12,4 |
+| 4 ms, retenue depuis la 1.2.1 | 15,9 |
+
 - Le câble est toujours préféré. Sans câble, l'éclairage passe seul par le récepteur, et revient au câble dès qu'il est
   branché.
 - Avant toute couleur, le programme vérifie que le clavier répond et que c'est un S98. La version `7017` n'est exigée

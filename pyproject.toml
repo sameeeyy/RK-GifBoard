@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rk-gifboard"
-version = "1.2.0"
+version = "1.2.1"
 description = "Studio d'images et d'animations pour l'écran du RK S98"
 readme = "README.md"
 license = "MIT"

@@ -11,7 +11,9 @@ from ..protocol.packets import lighting_packet
 from ..protocol.transport import HidTransport, Transport
 from ..protocol.wireless import KeyboardAsleep, WirelessTransport, live_packets
 
-_PACKET_GAP_S = 0.012  # pause laissée après chaque paquet, comme le logiciel RK
+# Pause laissée après chaque paquet. Le logiciel RK attend 12 ms ; 4 ms restent propres sur le vrai clavier, et rien de
+# plus court n'a été essayé.
+_PACKET_GAP_S = 0.004
 _REPEAT_S = 0.5  # une image inchangée n'est renvoyée qu'à ce rythme, pour ménager la batterie
 _MOVING_COLORS = 6
 _STILL_COLORS = 25
@@ -53,7 +55,7 @@ class WiredOutput:
 
 
 class WirelessOutput:
-    """Une image peut prendre 15 paquets, soit près de 200 ms : `interrupted` est consultée avant chacun.
+    """Une image peut prendre 15 paquets, soit une centaine de millisecondes : `interrupted` est consultée avant chacun.
 
     Le récepteur accepte les images même sans clavier. `show` lui demande donc de temps en temps s'il est toujours là,
     et lève `KeyboardAsleep` quand il ne l'est plus.

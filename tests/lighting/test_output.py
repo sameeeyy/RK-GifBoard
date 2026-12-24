@@ -18,14 +18,14 @@ MANY = {key.led: (40 + 2 * i, 255 - 2 * i, 37 * i % 256) for i, key in enumerate
 
 
 class Receiver:
-    """Récepteur simulé. Le temps n'avance que pendant les pauses et les écritures."""
+    """RÃ©cepteur simulÃ©. Le temps n'avance que pendant les pauses et les Ã©critures."""
 
     def __init__(self, write_s=0.0):
         self.now, self.write_s = 100.0, write_s
         self.sent, self.pauses, self.closed = [], [], False
         self.asked = lambda: False
-        self.questions, self.answers = [], []  # instants des questions, états du clavier à lire
-        self.answered = 0  # questions auxquelles le test a déjà répondu
+        self.questions, self.answers = [], []  # instants des questions, Ã©tats du clavier Ã  lire
+        self.answered = 0  # questions auxquelles le test a dÃ©jÃ  rÃ©pondu
         self.output = WirelessOutput(self, lambda: self.now, self.sleep, lambda: self.asked())
 
     def send(self, report):
@@ -51,7 +51,7 @@ class Receiver:
         return self.shown(FEW, still)
 
     def shown(self, colors, still=False):
-        """Paquets envoyés pour cette image."""
+        """Paquets envoyÃ©s pour cette image."""
         before = len(self.sent)
         self.output.show(colors, still)
         return self.sent[before:]
@@ -99,7 +99,7 @@ def test_wired_bytes_are_unchanged(still):
     colors = {key.led: color for key, color in zip(KEYS, render(settings, 1.0), strict=True)}
     keyboard = LatestTransport()
     wired = WiredOutput(keyboard)
-    for _ in range(2):  # même inchangée, une image part à chaque fois
+    for _ in range(2):  # mÃªme inchangÃ©e, une image part Ã  chaque fois
         assert wired.show(colors, still)
         assert keyboard.last == lighting_packet(colors)
     assert keyboard.count == 2 and not wired.wireless
@@ -107,10 +107,10 @@ def test_wired_bytes_are_unchanged(still):
     assert keyboard.closed
 
 
-def test_twelve_milliseconds_follow_every_packet(receiver):
+def test_a_short_pause_follows_every_packet(receiver):
     sent = receiver.shown(MANY)
     assert len(sent) > 5 and receiver.output.wireless
-    assert receiver.pauses == [(n, 0.012) for n in range(1, len(sent) + 1)]
+    assert receiver.pauses == [(n, 0.004) for n in range(1, len(sent) + 1)]
 
 
 @pytest.mark.parametrize("still, most", [(False, 6), (True, 25)])
@@ -135,7 +135,7 @@ def test_a_changed_image_leaves_at_once(receiver):
 
 
 def test_images_are_compared_as_they_would_be_sent(receiver):
-    """Une touche presque noire est éteinte dans les deux cas : rien n'a changé."""
+    """Une touche presque noire est Ã©teinte dans les deux cas : rien n'a changÃ©."""
     receiver.shown(FEW)
     assert receiver.shown({**FEW, 9: (5, 5, 5)}) == []
 
@@ -144,11 +144,11 @@ def test_an_image_is_abandoned_between_two_packets(receiver):
     receiver.asked = lambda: len(receiver.sent) == 3
     assert receiver.shown(MANY) == live_packets(MANY, 6)[:3]
     receiver.asked = lambda: False
-    assert receiver.shown(MANY) == live_packets(MANY, 6)  # jamais montrée en entier : elle repart aussitôt
+    assert receiver.shown(MANY) == live_packets(MANY, 6)  # jamais montrÃ©e en entier : elle repart aussitÃ´t
 
 
 def test_an_abandoned_image_replaces_the_one_before(receiver):
-    """Le clavier a pu en montrer une partie : revenir à l'image d'avant est un changement."""
+    """Le clavier a pu en montrer une partie : revenir Ã  l'image d'avant est un changement."""
     receiver.shown(FEW)
     receiver.asked = lambda: len(receiver.sent) == 3
     assert receiver.shown(MANY)
@@ -202,7 +202,7 @@ def test_an_unchanged_drawing_is_not_recomputed(receiver, monkeypatch):
     assert [most for _, most, _ in computed] == [25, 6, 6]
 
 
-# --- Le clavier est-il toujours là ? ---
+# --- Le clavier est-il toujours lÃ  ? ---
 
 
 def test_an_unchanged_drawing_still_asks_every_ten_seconds(receiver):
@@ -219,7 +219,7 @@ def test_the_question_follows_a_whole_image_and_its_pause(receiver):
     receiver.now = 111.0
     sent = receiver.shown(MANY)
     assert sent == [*live_packets(MANY, 6), "question"]
-    assert receiver.pauses == [(n, 0.012) for n in range(1, len(sent) + 1)]
+    assert receiver.pauses == [(n, 0.004) for n in range(1, len(sent) + 1)]
     receiver.asked = lambda: True
     receiver.now = 130.0
     assert receiver.shown(FEW) == []
