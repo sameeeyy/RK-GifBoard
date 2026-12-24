@@ -1,0 +1,367 @@
+import os
+import time
+
+import pytest
+
+from rk_gifboard.lighting.layout import KEYS
+from rk_gifboard.protocol import wireless
+from rk_gifboard.protocol.discovery import DeviceInfo
+from rk_gifboard.protocol.transport import DeviceGone, ForbiddenReport
+from rk_gifboard.protocol.wireless import (
+    KeyboardAsleep,
+    NotAnS98,
+    WirelessTransport,
+    check_wireless_report,
+    live_packets,
+    reduce_colors,
+)
+
+RECEIVER = DeviceInfo(b"receiver-%d" % os.getpid(), 0x0150, 0x0100, 0xFF02, 0x0002, 0, 64)
+WHITE = (255, 255, 255)
+
+
+def report(hex_start: str) -> bytes:
+    """Rapport complet de 20 octets : début donné, zéros, puis somme de contrôle."""
+    body = bytes.fromhex(hex_start).ljust(19, b"\0")
+    return body + bytes([sum(body) & 0xFF])
+
+
+# Réponses relevées sur le vrai clavier. La dernière finit par 00 : sa somme de contrôle est fausse.
+ONLINE = bytes.fromhex("13 07 01 00 01 01").ljust(19, b"\0") + b"\x1d"
+ASLEEP = report("13 07 01 00 01 00")
+S98 = bytes.fromhex("13 05 01 00 06 06 00 00 00 00 79").ljust(20, b"\0")
+OTHER = report("13 05 01 00 06 06 00 00 00 00 80")
+NOTICE = report("13 0a 01 00 04 02 01")  # envoyée d'elle-même quand le clavier se rallume
+ASK_ONLINE = report("13 07 01 00 00")
+ASK_IDENTITY = report("13 05 01 00 06")
+
+
+def data_of(packets: list[bytes]) -> bytes:
+    """Vérifie l'habillage des paquets d'une image et rend ses données."""
+    data = b""
+    for index, packet in enumerate(packets):
+        check_wireless_report(packet)
+        length = packet[4] & 15
+        assert packet[:4] == bytes([0x13, 0x88, len(packets), index])
+        assert packet[4] == 0x10 | length and not any(packet[5 + length : 19])
+        assert length == 14 or index == len(packets) - 1
+        data += packet[5 : 5 + length]
+    return data
+
+
+def groups_of(data: bytes) -> dict[int, tuple[int, int, int]]:
+    colors, position = {}, 0
+    while position < len(data):
+        green, red, blue, count = data[position : position + 4]
+        for led in data[position + 4 : position + 4 + count]:
+            colors[led] = (red, green, blue)
+        position += 4 + count
+    return colors
+
+
+def test_three_white_keys_packet():
+    expected = bytes.fromhex("13 88 01 00 17 FF FF FF 03 00 23 70 00 00 00 00 00 00 00")
+    assert live_packets(dict.fromkeys((112, 0, 35), WHITE), 6) == [expected + bytes([sum(expected) & 0xFF])]
+
+
+def test_colours_are_sent_green_red_blue():
+    assert data_of(live_packets({5: (1, 200, 3)}, 6)) == bytes([200, 1, 3, 1, 5])
+
+
+def test_all_dark_packet():
+    expected = [report("13 88 01 00 23 00 00 00")]
+    assert live_packets({}, 6) == expected
+    assert live_packets({0: (0, 0, 0), 7: (11, 11, 11)}, 6) == expected
+    assert data_of(live_packets({0: (12, 0, 0), 7: (11, 11, 11)}, 6)) == bytes([0, 12, 0, 1, 0])
+
+
+def test_full_keyboard_six_colours_is_nine_packets():
+    six = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (0, 255, 255), (255, 0, 255)]
+    colors = {key.led: six[index % 6] for index, key in enumerate(KEYS)}
+    packets = live_packets(colors, 6)
+    assert len(packets) == 9
+    assert groups_of(data_of(packets)) == colors
+
+
+def gradient(leds):
+    return {led: (30 + led, 255 - led, led * 37 % 256) for led in leds}
+
+
+@pytest.mark.parametrize("count", [0, 1, 99, 126])
+def test_limits(count):
+    colors = gradient([key.led for key in KEYS] if count == 99 else range(count))
+    data = data_of(live_packets(colors, 25)) if count else b""
+    assert len(data) <= 200
+    assert groups_of(data).keys() == colors.keys()
+
+
+@pytest.mark.parametrize(
+    "colors",
+    [
+        {126: WHITE},
+        {-1: WHITE},
+        {0: (256, 0, 0)},
+        {0: (0, -1, 0)},
+        {0: (0, 0)},
+        {0: (1.5, 0, 0)},
+    ],
+)
+def test_bad_led_or_colour(colors):
+    with pytest.raises(ValueError):
+        live_packets(colors, 6)
+
+
+def test_at_least_one_colour_is_needed():
+    with pytest.raises(ValueError):
+        reduce_colors({0: WHITE}, 0)
+
+
+def test_reduction_keeps_what_fits_and_never_lights_a_dark_key():
+    fits = {0: WHITE, 1: (200, 0, 0), 2: WHITE, 3: (5, 5, 5)}
+    assert reduce_colors(fits, 2) == fits
+    reduced = reduce_colors(fits, 1)
+    assert reduced.keys() == fits.keys()
+    assert reduced[3] == (5, 5, 5)
+    assert reduced[0] == reduced[1] == reduced[2] == (237, 170, 170)  # moyenne pondérée par les touches
+
+
+def test_merged_colours_stay_lit():
+    reduced = reduce_colors({0: (12, 0, 0), 1: (0, 12, 0), 2: (0, 0, 12)}, 1)
+    assert all(max(color) >= 12 for color in reduced.values())
+
+
+def test_reduction_is_deterministic_and_close_to_a_gradient():
+    colors = {key.led: (round(255 * key.cx), 0, round(255 * (1 - key.cx))) for key in KEYS}
+    reduced = reduce_colors(colors, 6)
+    assert reduced == reduce_colors(dict(reversed(colors.items())), 6)
+    assert len(set(reduced.values())) == 6
+    assert max(abs(a - b) for led in colors for a, b in zip(colors[led], reduced[led], strict=True)) <= 40
+
+
+def test_reduction_is_fast():
+    colors = {key.led: (i * 37 % 256, i * 91 % 256, (i * 53 + 40) % 256) for i, key in enumerate(KEYS)}
+    assert len(set(colors.values())) == 99
+    times = []
+    for _ in range(30):
+        begin = time.perf_counter()
+        reduce_colors(colors, 6)
+        times.append(time.perf_counter() - begin)
+    assert min(times) < 0.005
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        *(report(f"13 {command:02x} 01 00 00") for command in range(256) if command not in (0x88, 0x05, 0x07)),
+        report("09 88 01 00 23"),
+        report("13 88 01 00 23")[:19],
+        report("13 88 01 00 23") + b"\0",
+        report("13 88 01 00 23")[:19] + b"\0",
+        b"",
+    ],
+)
+def test_guard(packet):
+    with pytest.raises(ForbiddenReport):
+        check_wireless_report(packet)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+class Handle:
+    """Imite hid.device : à chaque écriture, le récepteur met en file les rapports prévus pour la commande."""
+
+    def __init__(self, clock, online=(ONLINE,), identity=(S98,)):
+        self.clock = clock
+        # Une liste par essai ; la dernière sert pour les essais suivants.
+        self.answers = {0x07: [list(online)], 0x05: [list(identity)]}
+        self.queue, self.sent = [], []
+        self.path, self.closed, self.result = None, False, 20
+        self.broken: dict[str, Exception] = {}
+
+    def _maybe_fail(self, step):
+        if step in self.broken:
+            raise self.broken[step]
+
+    def open_path(self, path):
+        self._maybe_fail("open")
+        self.path = path
+
+    def set_nonblocking(self, value):
+        self.nonblocking = value
+
+    def write(self, data):
+        self._maybe_fail("write")
+        self.sent.append(bytes(data))
+        tries = self.answers.get(data[1], [[]])
+        self.queue += tries.pop(0) if len(tries) > 1 else tries[0]
+        return self.result
+
+    def read(self, size, timeout_ms=0):
+        self._maybe_fail("read")
+        if self.queue:
+            return list(self.queue.pop(0))
+        self.clock.now += timeout_ms / 1000
+        return []
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(wireless.time, "monotonic", clock)
+    return clock
+
+
+def open_transport(handle, sleeps=None):
+    return WirelessTransport(RECEIVER, open_handle=lambda: handle, sleep=(sleeps if sleeps is not None else []).append)
+
+
+def the_receiver_is_free(clock):
+    open_transport(Handle(clock)).close()
+    return True
+
+
+def test_asks_whether_it_is_online_then_who_it_is(clock):
+    handle, sleeps = Handle(clock), []
+    transport = open_transport(handle, sleeps)
+    assert handle.path == RECEIVER.path
+    assert handle.sent == [ASK_ONLINE, ASK_IDENTITY]
+    assert sleeps == [0.012, 0.012]
+    assert not handle.closed
+    transport.close()
+    assert handle.closed
+
+
+def test_notices_and_refusals_are_skipped(clock):
+    refused = report("13 07 81 00 01 00")  # bit 7 de l'octet 2
+    handle = Handle(clock, online=(NOTICE, b"", refused, report("09 07 01 00 01 00"), ONLINE))
+    open_transport(handle).close()
+    assert handle.sent == [ASK_ONLINE, ASK_IDENTITY]
+
+
+def test_an_answer_already_waiting_is_not_taken(clock):
+    handle = Handle(clock)
+    handle.queue = [ASLEEP, OTHER]  # restes d'un essai précédent
+    open_transport(handle).close()
+
+
+def test_a_late_answer_is_dropped_before_asking_again(clock):
+    handle = Handle(clock)
+    handle.answers[0x07] = [[], [ONLINE]]
+    open_transport(handle).close()
+    assert handle.sent == [ASK_ONLINE, ASK_ONLINE, ASK_IDENTITY]
+
+
+@pytest.mark.parametrize(
+    "answers, error, sent",
+    [
+        (dict(online=(ASLEEP,)), KeyboardAsleep, [ASK_ONLINE]),
+        (dict(online=()), KeyboardAsleep, [ASK_ONLINE] * 3),
+        (dict(online=(NOTICE,)), KeyboardAsleep, [ASK_ONLINE] * 3),
+        (dict(identity=()), KeyboardAsleep, [ASK_ONLINE] + [ASK_IDENTITY] * 3),
+        (dict(identity=(OTHER,)), NotAnS98, [ASK_ONLINE, ASK_IDENTITY]),
+    ],
+    ids=["en veille", "muet", "notifications seules", "identité muette", "autre clavier"],
+)
+def test_no_s98_to_light(clock, answers, error, sent):
+    handle = Handle(clock, **answers)
+    with pytest.raises(error):
+        open_transport(handle)
+    assert issubclass(error, DeviceGone)
+    assert handle.sent == sent
+    assert handle.closed
+    assert the_receiver_is_free(clock)
+
+
+def test_three_tries_of_one_second(clock):
+    begin = clock.now
+    with pytest.raises(KeyboardAsleep):
+        open_transport(Handle(clock, online=()))
+    assert 3 <= clock.now - begin < 3.5
+
+
+@pytest.mark.parametrize("step", ["open", "write", "read"])
+def test_unplugged_while_opening_or_asking(clock, step):
+    handle = Handle(clock)
+    handle.broken[step] = OSError("débranché")
+    with pytest.raises(DeviceGone):
+        open_transport(handle)
+    assert handle.closed
+    assert the_receiver_is_free(clock)
+
+
+def test_refused_question(clock):
+    handle = Handle(clock)
+    handle.result = -1
+    with pytest.raises(DeviceGone):
+        open_transport(handle)
+    assert handle.closed
+    assert the_receiver_is_free(clock)
+
+
+@pytest.mark.parametrize("step", ["open", "write", "read"])
+def test_an_unexpected_error_frees_everything(clock, step):
+    handle = Handle(clock)
+    handle.broken[step] = RuntimeError("imprévu")
+    with pytest.raises(RuntimeError):
+        open_transport(handle)
+    assert handle.closed
+    assert the_receiver_is_free(clock)
+
+
+def test_no_handle_at_all_frees_the_receiver(clock):
+    def broken():
+        raise RuntimeError("imprévu")
+
+    with pytest.raises(RuntimeError):
+        WirelessTransport(RECEIVER, open_handle=broken)
+    assert the_receiver_is_free(clock)
+
+
+def test_only_one_program_can_hold_the_receiver(clock):
+    transport = open_transport(Handle(clock))
+    second = Handle(clock)
+    with pytest.raises(DeviceGone):
+        open_transport(second)
+    assert second.sent == []
+    transport.close()
+
+
+def test_send(clock):
+    handle, sleeps = Handle(clock), []
+    transport = open_transport(handle, sleeps)
+    packet = live_packets({0: WHITE}, 6)[0]
+    transport.send(packet)
+    assert handle.sent[-1] == packet
+    assert len(sleeps) == 2  # la pause entre les paquets d'une image revient à l'appelant
+    with pytest.raises(ForbiddenReport):
+        transport.send(report("13 04 01 00 00"))
+    assert handle.sent[-1] == packet
+    handle.result = -1
+    with pytest.raises(DeviceGone):
+        transport.send(packet)
+    handle.broken["write"] = OSError("débranché")
+    with pytest.raises(DeviceGone):
+        transport.send(packet)
+    transport.close()
+
+
+def test_failing_close_still_frees_the_receiver(clock):
+    handle = Handle(clock)
+
+    def broken():
+        raise RuntimeError("imprévu")
+
+    handle.close = broken
+    transport = open_transport(handle)
+    with pytest.raises(RuntimeError):
+        transport.close()
+    assert the_receiver_is_free(clock)

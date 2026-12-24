@@ -54,6 +54,15 @@ def select_device(found: list[DeviceInfo]) -> Selection:
     return Selection("unsupported", None)
 
 
+def select_light_device(found: list[DeviceInfo]) -> Selection:
+    """Pour l'éclairage : comme `select_device`, mais sans câble le récepteur 2,4 GHz convient aussi."""
+    if all(d.pid != PID_WIRED for d in found):
+        for device in found:
+            if device.pid == PID_WIRELESS and (device.usage_page, device.usage) == (0xFF02, 0x0002):
+                return Selection("ready", device)
+    return select_device(found)
+
+
 def rk_software_running() -> bool:
     return any((p.info["name"] or "").lower() == RK_SOFTWARE for p in psutil.process_iter(["name"]))
 

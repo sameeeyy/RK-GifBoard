@@ -48,7 +48,7 @@ def check_report(report: bytes) -> None:
             raise ForbiddenReport("octets après les couleurs")
 
 
-def _reserve(path: bytes) -> list[SingleUse]:
+def reserve(path: bytes) -> list[SingleUse]:
     """Un second RK GifBoard ne doit pas écrire en même temps, même ouvert par un autre utilisateur connecté."""
     old = f"RK Studio {hashlib.sha256(path).hexdigest()}"  # propre à une session, pour exclure aussi la version 1.0.0
     names = [f"Global\\{old}"] if in_services_session() else [f"Global\\{old}", old]
@@ -57,12 +57,12 @@ def _reserve(path: bytes) -> list[SingleUse]:
         for name in names:
             locks.append(SingleUse(name))
     except OSError as error:
-        _release(locks)
+        release(locks)
         raise DeviceGone("clavier déjà utilisé") from error
     return locks
 
 
-def _release(locks: list[SingleUse]) -> None:
+def release(locks: list[SingleUse]) -> None:
     for lock in locks:
         lock.release()
 
@@ -73,13 +73,13 @@ class HidTransport:
     _INPUT_SIZE = 8
 
     def __init__(self, device: DeviceInfo, open_handle: Callable[[], "hid.device"] | None = None):
-        self._locks = _reserve(device.path)
+        self._locks = reserve(device.path)
         try:
             self._handle = (open_handle or hid.device)()
             self._handle.open_path(device.path)
             self._handle.set_nonblocking(1)
         except Exception as error:
-            _release(self._locks)
+            release(self._locks)
             if isinstance(error, OSError):
                 raise DeviceGone("ouverture impossible") from error
             raise
@@ -103,7 +103,7 @@ class HidTransport:
         try:
             self._handle.close()
         finally:
-            _release(self._locks)
+            release(self._locks)
 
 
 # Une réponse simulée reçoit le numéro d'envoi et le rapport, et rend les rapports
