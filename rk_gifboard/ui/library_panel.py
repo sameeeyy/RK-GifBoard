@@ -5,10 +5,11 @@ from collections.abc import Callable
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from .. import messages
 from ..library.store import Entry, LibraryError, LibraryStore
 from ..media.animation import Animation, Edit
 from ..media.importer import MediaError
-from ..online import open_online
+from ..online import fetch_again
 from ..providers import PROVIDERS, GifProvider, ProviderError
 from .cards import CardGrid, PictureButton, plain_tooltip
 from .tasks import LatestTask
@@ -98,9 +99,7 @@ class LibraryPanel(QWidget):
         if entry.origin:
             provider = self._make_provider(entry.origin.provider)
             if provider is None:
-                self.status.setText(
-                    "Ce GIF vient d'Internet. Ajoutez d'abord votre clé dans les réglages de « GIF en ligne »."
-                )
+                self.status.setText(messages.KEY_NEEDED)
                 return
         self.status.setText("Ouverture…")
         store, fetch = self._store, self._fetch
@@ -108,8 +107,7 @@ class LibraryPanel(QWidget):
         def load() -> tuple[Animation, Edit]:
             animation, edit = store.load(entry.id)
             if provider:
-                online = open_online(provider.by_id(entry.origin.id), entry.origin.provider, fetch)
-                animation = Animation(online.frames, entry.name, entry.origin)
+                animation = fetch_again(animation, provider, fetch)
             return animation, edit
 
         self._opener.submit(load)

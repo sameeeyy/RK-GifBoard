@@ -35,6 +35,15 @@ def store(tmp_path, trash):
     return LibraryStore(tmp_path / "library", trash=throw)
 
 
+def test_a_fixed_number_keeps_only_the_latest(store):
+    assert not store.has("dernier")
+    store.save("Un", CLIP, EDIT, "dernier")
+    store.save("Deux", CLIP, Edit(), "dernier")
+    assert store.has("dernier")
+    assert [entry.name for entry in store.list()] == ["Deux"]
+    assert store.load("dernier")[1] == Edit()
+
+
 def test_round_trip(store):
     animation, edit = store.load(store.save("Mon chat", CLIP, EDIT))
     assert edit == EDIT

@@ -36,6 +36,8 @@ LIGHTING_ERROR = "L'éclairage s'est arrêté à cause d'une erreur imprévue. R
 
 KEYS_REFUSED = "Windows refuse la lecture des touches : cliquez sur le clavier dessiné pour voir l'effet."
 
+KEY_NEEDED = "Ce GIF vient d'Internet. Ajoutez d'abord votre clé dans les réglages de « GIF en ligne »."
+
 NETWORK_FILE = "Ce fichier est sur le réseau : ouvrez-le depuis la fenêtre."
 
 

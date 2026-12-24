@@ -13,8 +13,10 @@ class LatestTask(QObject):
     error = Signal(object)
     _returned = Signal(object, object)
 
-    def __init__(self, parent: QObject | None = None):
+    def __init__(self, parent: QObject | None = None, must_finish: bool = False):
+        """`must_finish` : la tâche commencée se termine même si le programme se ferme."""
         super().__init__(parent)
+        self._daemon = not must_finish
         self._running = False
         self._next: Callable[[], object] | None = None
         self._returned.connect(self._on_returned)
@@ -27,7 +29,7 @@ class LatestTask(QObject):
     def _start(self) -> None:
         work, self._next = self._next, None
         self._running = True
-        threading.Thread(target=self._run, args=(work,), daemon=True).start()
+        threading.Thread(target=self._run, args=(work,), daemon=self._daemon).start()
 
     def _run(self, work: Callable[[], object]) -> None:
         result = error = None

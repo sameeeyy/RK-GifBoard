@@ -79,19 +79,20 @@ def create_window(simulation: bool, tray: Tray | None = None) -> MainWindow:
             lambda device, interrupted: WiredOutput(LatestTransport()),
             lambda device: FakeTransport(_slow_accept),
         )
-        history_file, lighting_file = "simulation.json", "lighting-simulation.json"
+        history_file, lighting_file, last_folder = "simulation.json", "lighting-simulation.json", "last-sent-simulation"
     else:
         find, find_light = lambda: select_device(list_devices()), lambda: select_light_device(list_devices())
         rk_running = rk_software_running
         open_light, open_screen = open_output, HidTransport
-        history_file, lighting_file = "history.json", "lighting.json"
+        history_file, lighting_file, last_folder = "history.json", "lighting.json", "last-sent"
     lighting = LightingController(find_light, open_light, rk_running, KeyListener, idle_seconds)
     controller = UploadController(
         find, open_screen, rk_running, free_keyboard=lighting.release, give_back=lighting.resume
     )
     history = UploadHistory(data_folder() / history_file)
     lighting_store = LightingStore(data_folder() / lighting_file)
-    window = MainWindow(controller, history, settings, library, lighting, lighting_store, tray=tray)
+    last_sent = LibraryStore(data_folder() / last_folder)
+    window = MainWindow(controller, history, settings, library, lighting, lighting_store, last_sent, tray=tray)
     if simulation:
         window.setWindowTitle("RK GifBoard (simulation, rien n'est envoyé)")
     return window

@@ -16,12 +16,13 @@ from rk_gifboard.library.store import LibraryStore
 from rk_gifboard.lighting.output import WiredOutput
 from rk_gifboard.lighting.settings import REACTIVE
 from rk_gifboard.lighting.store import LightingStore
-from rk_gifboard.media.animation import Animation, Frame
+from rk_gifboard.media.animation import Animation, Frame, Origin
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
 from rk_gifboard.protocol.transport import FakeTransport, LatestTransport, accept, reject
 from rk_gifboard.settings import KeyStore, Settings
 from rk_gifboard.ui.cards import plain_tooltip
 from rk_gifboard.ui.lighting_controller import LightingController
+from rk_gifboard.ui import main_window
 from rk_gifboard.ui.main_window import MainWindow
 from rk_gifboard.ui.upload_controller import UploadController
 from tests.ui.test_lighting_controller import FakeListener
@@ -100,6 +101,7 @@ class Bench:
             LibraryStore(self.folder / "library", trash=lambda path: path.unlink()),
             self.lighting,
             self.light_store,
+            LibraryStore(self.folder / "last-sent"),
             confirm=self.confirm,
             ask_name=lambda suggested: self.name or suggested,
             tray=self.tray,
@@ -463,6 +465,168 @@ def test_keep_then_reopen_with_the_same_settings(bench):
     assert bench.window.editor.edit() == saved
     assert bench.window.pages.currentWidget() is bench.window.workspace
     assert bench.opened == []
+
+
+# --- Dernier envoi ---
+
+
+def reopen(bench):
+    bench.window.close()
+    bench.open_window()
+    return bench.window
+
+
+def recalled(bench):
+    return bench.window.last_button.isEnabled() and not bench.window._last_keeper._running
+
+
+def test_nothing_to_recall_before_the_first_upload(bench):
+    assert not bench.window.last_button.isEnabled()
+    assert reopen(bench).animation is None
+
+
+def test_last_upload_comes_back_at_startup_with_its_settings(bench):
+    bench.load(shades(10))
+    bench.window.editor.set_trim(2, 5)
+    bench.window.editor.saturation.setValue(150)
+    bench.qtbot.waitUntil(lambda: not bench.window._stale)
+    sent, delay = bench.window.editor.edit(), bench.window.clip.delay_ms
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    window = reopen(bench)
+    bench.qtbot.waitUntil(lambda: window.clip is not None)
+    assert window.editor.edit() == sent
+    assert (len(window.clip.images), window.clip.delay_ms) == (4, delay)
+    assert "dernier envoi" in window.file_label.text()
+    assert len(bench.opened) == 1  # revoir n'est pas renvoyer
+
+
+def test_button_brings_the_last_upload_back(bench):
+    bench.load(animation("red", "blue"))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    bench.load(animation("green"))
+    bench.window.show_page("lighting")
+    bench.window.show_page("editor")
+    bench.window.last_button.click()
+    bench.qtbot.waitUntil(lambda: len(bench.window.animation.frames) == 2)
+    assert "dernier envoi" in bench.window.file_label.text()
+
+
+def test_what_was_sent_is_kept_even_if_the_editor_moves_on(bench):
+    reached, release = bench.pause_at(5)
+    bench.load(animation("red", "blue"))
+    with bench.qtbot.waitSignal(bench.window.controller.finished):
+        bench.click()
+        assert reached.wait(5)
+        bench.window.open_animation(animation("green"))
+        release.set()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    bench.window.last_button.click()
+    bench.qtbot.waitUntil(lambda: len(bench.window.animation.frames) == 2)
+
+
+@pytest.mark.parametrize("ending", ["cancelled", "failed"])
+def test_an_unfinished_upload_does_not_replace_the_last_one(bench, ending):
+    bench.load(animation("red", "blue"))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    bench.load(animation("green"))
+    bench.qtbot.waitUntil(lambda: len(bench.window.clip.images) == 1)
+    if ending == "failed":
+        bench.transport = FakeTransport(reject)
+        with bench.qtbot.waitSignal(bench.window.controller.failed):
+            bench.click()
+    else:
+        reached, release = bench.pause_at(5)
+        with bench.qtbot.waitSignal(bench.window.controller.finished):
+            bench.click()
+            assert reached.wait(5)
+            bench.window.cancel_button.click()
+            release.set()
+    window = reopen(bench)
+    bench.qtbot.waitUntil(lambda: window.animation is not None)
+    assert len(window.animation.frames) == 2
+
+
+def test_sending_the_recalled_upload_again_asks_first(bench):
+    bench.load(shades(3))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    window = reopen(bench)
+    bench.qtbot.waitUntil(lambda: window.clip is not None)
+    window.refresh_device()
+    bench.answer = False
+    bench.click()
+    assert "dernière envoyée" in bench.questions[-1] and len(bench.opened) == 1
+
+
+def test_a_file_opened_at_once_wins_over_the_last_upload(bench, tmp_path):
+    bench.load(animation("red", "blue"))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    picture = tmp_path / "vert.png"
+    Image.new("RGB", (320, 172), "green").save(picture)
+    window = reopen(bench)
+    window.open_file(picture)
+    bench.qtbot.waitUntil(lambda: window.animation is not None and not window._recaller._running)
+    bench.qtbot.wait(50)
+    assert len(window.animation.frames) == 1
+
+
+def test_another_animation_opened_during_the_recall_wins(bench):
+    bench.load(animation("red", "blue"))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    bench.window.last_button.click()
+    bench.window.open_animation(animation("green"))
+    bench.qtbot.waitUntil(lambda: not bench.window._recaller._running)
+    assert len(bench.window.animation.frames) == 1
+
+
+def test_startup_does_not_pull_the_user_back_to_the_editor(bench):
+    bench.load(animation("red", "blue"))
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    window = reopen(bench)
+    window.show_page("lighting")
+    bench.qtbot.waitUntil(lambda: window.clip is not None)
+    assert window.pages.currentWidget() is window.lighting_panel
+
+
+def test_damaged_last_upload_never_blocks_the_window(bench):
+    bench.load()
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    next((bench.folder / "last-sent").iterdir()).write_bytes(b"abime")
+    window = reopen(bench)
+    bench.qtbot.waitUntil(lambda: not window._recaller._running)
+    assert window.animation is None and window.message_label.text() == ""
+    window.last_button.click()
+    bench.qtbot.waitUntil(lambda: "abîmée" in window.message_label.text())
+
+
+def test_last_upload_from_the_internet_is_loaded_only_on_demand(bench, monkeypatch):
+    online = replace(animation("red", "blue"), origin=Origin("giphy", "abc"))
+    asked = []
+
+    def again(kept, provider, fetch):
+        asked.append(kept.origin.id)
+        return replace(kept, frames=online.frames)
+
+    monkeypatch.setattr(main_window, "fetch_again", again)
+    bench.load(online)
+    bench.send()
+    bench.qtbot.waitUntil(lambda: recalled(bench))
+    window = reopen(bench)
+    bench.qtbot.waitUntil(lambda: "Internet" in window.file_label.text())
+    assert window.animation is None and asked == []
+    window.last_button.click()  # sans clé
+    bench.qtbot.waitUntil(lambda: "clé" in window.message_label.text())
+    monkeypatch.setattr(window.settings, "make_provider", lambda name: object())
+    window.last_button.click()
+    bench.qtbot.waitUntil(lambda: window.animation is not None)
+    assert asked == ["abc"] and len(window.animation.frames) == 2
 
 
 def test_theme_opens_in_the_editor(bench):

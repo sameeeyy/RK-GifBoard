@@ -33,8 +33,10 @@ from ..lighting.store import LightingStore
 from ..media.animation import Animation, Edit, render, still
 from ..media.convert import from_rgb565, to_rgb565
 from ..media.importer import IMAGE_SUFFIXES, VIDEO_SUFFIXES, MediaError, load_media
+from ..online import fetch_again
 from ..protocol.discovery import Selection
 from ..protocol.upload import estimate_seconds
+from ..providers import ProviderError
 from ..providers.download import fetch
 from ..settings import Settings
 from .editor import EditorPanel
@@ -52,6 +54,7 @@ from .upload_controller import UploadController
 log = logging.getLogger(__name__)
 
 _SESSION_END_S = 2.0
+_LAST = "dernier"  # seul fichier du dossier du dernier envoi
 
 _DONE = {
     "done": "Envoyé. L'animation est sur votre clavier.",
@@ -103,6 +106,7 @@ class MainWindow(QMainWindow):
         library: LibraryStore,
         lighting: LightingController,
         lighting_store: LightingStore,
+        last_sent: LibraryStore,
         confirm: Callable[[str, str], bool] | None = None,
         ask_name: Callable[[str], str] | None = None,
         tray: Tray | None = None,  # None : fermer la fenêtre quitte toujours
@@ -112,6 +116,7 @@ class MainWindow(QMainWindow):
         self.history = history
         self.settings = settings
         self.library = library
+        self.last_sent = last_sent
         self.lighting = lighting
         self.tray = tray
         self._confirm = confirm or self._ask
@@ -133,6 +138,11 @@ class MainWindow(QMainWindow):
         self._selection = Selection("absent", None)
         self._rk_running = False
         self._sent_digest: str | None = None
+        self._sent_source: tuple[Animation, Edit] | None = None  # ce qui part, même si l'éditeur change ensuite
+        self._recalled: Animation | None = None  # dernier envoi rouvert
+        self._recalled_digest: str | None = None  # son contenu : relu du disque, il diffère un peu de l'original
+        self._starting = True  # rien n'a encore été demandé
+        self._recalling = True  # le dernier envoi est attendu ; faux dès qu'autre chose est ouvert
         self._sending_since = 0.0
         self._asking = False  # question de fermeture affichée
         self._quitting = False  # « Quitter » demandé : ne pas se cacher
@@ -160,6 +170,12 @@ class MainWindow(QMainWindow):
         self._keeper.done.connect(self._on_kept)
         self._keeper.error.connect(self._on_keep_error)
         self._importer.error.connect(self._on_media_error)
+        self._last_keeper = LatestTask(self, must_finish=True)
+        self._last_keeper.done.connect(lambda _: self.last_button.setEnabled(True))
+        self._last_keeper.error.connect(self._on_last_not_kept)
+        self._recaller = LatestTask(self)
+        self._recaller.done.connect(self._on_recalled)
+        self._recaller.error.connect(self._on_recall_error)
         self._debounce = QTimer(self, singleShot=True, interval=60)
         self._debounce.timeout.connect(self._render)
 
@@ -182,6 +198,9 @@ class MainWindow(QMainWindow):
         self._device_timer.timeout.connect(self.refresh_device)
         self._device_timer.start()
         self.refresh_device()
+        if self.last_sent.has(_LAST):
+            self.last_button.setEnabled(True)
+            self._recaller.submit(lambda: self.last_sent.load(_LAST))
         # Après la recherche du logiciel RK, pour ne pas écrire en même temps que lui.
         if self.lighting_panel.state.restore:
             self.lighting_panel.set_on(True)
@@ -204,11 +223,16 @@ class MainWindow(QMainWindow):
 
         self.open_button = QPushButton("Ouvrir un fichier…")
         self.open_button.clicked.connect(self._choose_file)
+        self.last_button = QPushButton("Dernier envoi")
+        self.last_button.setToolTip("Rouvre la dernière animation envoyée au clavier, avec ses réglages")
+        self.last_button.setEnabled(False)
+        self.last_button.clicked.connect(self._recall)
         self.file_label = QLabel("Aucun fichier ouvert", objectName="muted", textFormat=Qt.TextFormat.PlainText)
         # Un nom très long est coupé au lieu d'élargir la fenêtre.
         self.file_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         source = QHBoxLayout()
         source.addWidget(self.open_button)
+        source.addWidget(self.last_button)
         source.addWidget(self.file_label, 1)
         self.keep_button = QPushButton("Garder dans la bibliothèque")
         self.keep_button.setEnabled(False)
@@ -361,11 +385,16 @@ class MainWindow(QMainWindow):
     # --- Fichiers et réglages ---
 
     def open_file(self, path: Path) -> None:
+        self._starting = self._recalling = False
         self._say("Ouverture du fichier…")
         self._importer.submit(lambda: load_media(path))
 
     def open_animation(self, animation: Animation, edit: Edit | None = None) -> None:
         self.show_page("editor")
+        self._load(animation, edit)
+
+    def _load(self, animation: Animation, edit: Edit | None) -> None:
+        self._starting = self._recalling = False
         self.animation = animation
         self.file_label.setText(animation.name)
         for widget in (self.editor, self.preview.knob, self.keep_button):
@@ -379,6 +408,50 @@ class MainWindow(QMainWindow):
         self.strip.set_source(len(animation.frames), [])
         self._thumbnailer.submit(lambda: (animation, thumbnails(animation)))
         self.editor.load(animation, edit)
+
+    # --- Dernier envoi ---
+
+    def _recall(self) -> None:
+        self._starting, self._recalling = False, True
+        self._say("Ouverture…")
+        self._recaller.submit(lambda: self.last_sent.load(_LAST))
+
+    def _on_recalled(self, result: tuple[Animation, Edit]) -> None:
+        animation, edit = result
+        if not self._recalling:
+            return
+        if not animation.frames:
+            self._recall_online(animation, edit)
+            return
+        if self._starting:
+            self._load(animation, edit)  # sans ramener à l'éditeur quelqu'un qui est déjà sur une autre page
+        else:
+            self.open_animation(animation, edit)
+        self._recalled, self._recalled_digest = animation, None
+        self.file_label.setText(f"{animation.name} (dernier envoi)")
+
+    def _recall_online(self, kept: Animation, edit: Edit) -> None:
+        """Un GIF d'Internet n'est pas gardé : le revoir le télécharge, donc jamais sans un clic."""
+        if self._starting:
+            self.file_label.setText(f"{kept.name} (dernier envoi, GIF d'Internet) : cliquez sur « Dernier envoi »")
+            return
+        provider = self.settings.make_provider(kept.origin.provider)
+        if provider is None:
+            self._say(messages.KEY_NEEDED, "bad")
+            return
+        self._recaller.submit(lambda: (fetch_again(kept, provider, fetch), edit))
+
+    def _on_recall_error(self, error: Exception) -> None:
+        if self._starting:
+            log.warning("Dernier envoi illisible (%s)", type(error).__name__)
+            return
+        if not self._recalling:
+            return
+        known = isinstance(error, (LibraryError, MediaError, ProviderError))
+        self._say(str(error) if known else "Impossible de rouvrir le dernier envoi.", "bad")
+
+    def _on_last_not_kept(self, error: Exception) -> None:
+        log.warning("Dernier envoi non gardé (%s)", type(error).__name__)
 
     def _keep(self) -> None:
         # Avant la question : un second lancement peut ouvrir un autre fichier entre-temps.
@@ -442,6 +515,8 @@ class MainWindow(QMainWindow):
             return  # d'autres réglages ont suivi : un rendu plus récent arrive
         self._stale = False
         self.clip = clip
+        if self.animation is self._recalled and self._recalled_digest is None:
+            self._recalled_digest = clip.digest
         self.preview.set_images(clip.images)
         self.player.load(len(clip.images), clip.delay_ms)
         self.play_button.setEnabled(len(self.animation.frames) > 1)
@@ -584,13 +659,15 @@ class MainWindow(QMainWindow):
             "L'envoi pourrait mal se passer. Envoyer quand même ?",
         ):
             return
-        if self.history.is_last(clip.digest) and not self._confirm(
+        already_there = self.history.is_last(clip.digest) or clip.digest == self._recalled_digest
+        if already_there and not self._confirm(
             "Déjà sur le clavier",
             "Cette animation est la dernière envoyée. La renvoyer use la mémoire du clavier pour rien. Renvoyer ?",
         ):
             return
         if self.controller.start(clip.images, clip.delay_ms, selection.device):
             self._sent_digest = clip.digest
+            self._sent_source = self.animation, self.editor.edit()
             self._sending_since = time.monotonic()
             self.summary_label.setText("Envoi en cours. Laissez le câble branché.")
             self.reason_label.setText("La molette du clavier ne répond pas pendant l'envoi.")
@@ -629,6 +706,9 @@ class MainWindow(QMainWindow):
                 self.history.record(self._sent_digest)
             except OSError:
                 log.warning("Compteur d'envois non enregistré", exc_info=True)
+            self._recalled_digest = None
+            animation, edit = self._sent_source
+            self._last_keeper.submit(lambda: self.last_sent.save(animation.name, animation, edit, _LAST))
         self._say(_DONE[result], "good" if result != "cancelled" else "")
         self._tell_without_window(_DONE[result], failed=False)
         self._after_send()
@@ -648,7 +728,7 @@ class MainWindow(QMainWindow):
         return self.tray is not None and unseen and not self._closing
 
     def _after_send(self) -> None:
-        self._sent_digest = None
+        self._sent_digest = self._sent_source = None
         self.refresh_device()
         if self._closing:
             self.close()

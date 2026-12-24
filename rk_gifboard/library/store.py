@@ -50,8 +50,9 @@ class LibraryStore:
         self._trash = trash
         self.skipped = 0
 
-    def save(self, name: str, animation: Animation, edit: Edit) -> str:
-        entry_id = uuid.uuid4().hex
+    def save(self, name: str, animation: Animation, edit: Edit, entry_id: str | None = None) -> str:
+        """Avec `entry_id`, remplace d'un coup l'animation déjà gardée sous ce numéro."""
+        entry_id = entry_id or uuid.uuid4().hex
         project = {
             "version": _VERSION,
             "name": name,
@@ -77,6 +78,9 @@ class LibraryStore:
             temporary.unlink(missing_ok=True)
             raise LibraryError("Enregistrement impossible. Vérifiez l'espace libre sur le disque.") from error
         return entry_id
+
+    def has(self, entry_id: str) -> bool:
+        return self._path(entry_id).is_file()
 
     def list(self) -> list[Entry]:
         entries = []
