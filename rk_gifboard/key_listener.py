@@ -16,8 +16,9 @@ from .lighting.scancodes import key_index
 
 log = logging.getLogger(__name__)
 
-_VENDOR = "VID_258A"
+_DEVICES = ("VID_258A&PID_0241", "VID_258A&PID_0150")  # le S98 par câble, et le récepteur 2,4 GHz
 _REPEAT = 1.1  # secondes : un peu plus que le plus long délai de répétition de Windows
+_NAME_LIFE = 10.0  # secondes : Windows peut donner à un autre clavier le numéro d'un clavier débranché
 
 # Marques d'un événement
 _BREAK, _E0, _E1 = 1, 2, 4
@@ -33,7 +34,8 @@ class KeyFilter:
         self._in_pause = False
 
     def accept(self, make_code: int, flags: int, device_name: str) -> int | None:
-        if _VENDOR not in device_name.upper():
+        name = device_name.upper()
+        if not any(device in name for device in _DEVICES):
             return None
         # Pause envoie E1 1D, puis le code de Verr. num sans aucune marque.
         in_pause, self._in_pause = self._in_pause, bool(flags & _E1)
@@ -239,7 +241,7 @@ class KeyListener:
 
     def _listen(self, stopping: Event) -> None:
         keys = KeyFilter(time.monotonic)
-        names: dict[int, str] = {}
+        names: dict[int, tuple[str, float]] = {}  # nom de chaque clavier, et quand il a été demandé
         message = wintypes.MSG()
         failed = False
         while not stopping.is_set():  # avant d'attendre : `on_key` a pu demander l'arrêt
@@ -259,15 +261,18 @@ class KeyListener:
                     failed = True
             _default(message.hWnd, message.message, message.wParam, message.lParam)
 
-    def _handle(self, handle: int, keys: KeyFilter, names: dict[int, str]) -> None:
+    def _handle(self, handle: int, keys: KeyFilter, names: dict[int, tuple[str, float]]) -> None:
         event = _read(handle)
         if event is None:
             return
         device, make_code, flags = event
         if not device:  # frappe simulée par un programme
             return
-        name = names.get(device) or _device_name(device)
-        names[device] = name
+        name, asked = names.get(device, ("", 0.0))
+        now = time.monotonic()
+        if not name or now - asked > _NAME_LIFE:
+            name = _device_name(device)
+            names[device] = name, now
         index = keys.accept(make_code, flags, name)
         if index is not None:
             self._on_key(index)

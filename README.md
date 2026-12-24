@@ -80,7 +80,7 @@ With « Réactif », a wave starts from each key you strike. Choose its colours 
 
 **Your typing stays private:**
 
-- Keys are taken only from devices with the RK keyboards' USB vendor ID (258A), and only while the reactive effect is really lighting the keyboard.
+- Keys are taken only from the S98 on its cable (USB ID 258A:0241) or from the 2.4 GHz receiver (258A:0150), and only while the reactive effect is really lighting the keyboard.
 - Only the position of the key is kept, long enough to draw its wave.
 - Nothing is written to disk or to the log, or sent over the network.
 - RK GifBoard cannot slow down or block what you type.

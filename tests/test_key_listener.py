@@ -4,6 +4,7 @@ import time
 from queue import Queue
 from threading import Event, Thread, current_thread
 from threading import enumerate as threads
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,9 @@ from rk_gifboard.key_listener import KeyFilter, KeyListener
 from rk_gifboard.lighting.layout import KEYS
 
 RK = r"\\?\HID#VID_258A&PID_0241&MI_00#7&1234&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"
+RECEIVER = RK.replace("PID_0241", "PID_0150")
 OTHER = RK.replace("258A", "046D")
+COUSIN = RK.replace("PID_0241", "PID_0049")  # autre appareil du même fabricant
 MAKE, BREAK, E0, E1 = 0, 1, 2, 4
 A, B = 0x1E, 0x30  # codes des touches A et B
 FAILED = 0xFFFFFFFF
@@ -68,7 +71,7 @@ def test_only_held_keys_are_remembered(keys, clock):
     assert list(keys._held) == [index(34)]
 
 
-@pytest.mark.parametrize("name", [OTHER, ""])
+@pytest.mark.parametrize("name", [OTHER, COUSIN, ""])
 def test_other_keyboards_and_injected_input_give_nothing(keys, name):
     assert keys.accept(A, MAKE, name) is None
     assert keys.accept(A, MAKE, RK) is not None  # et ne comptent pas comme une touche tenue
@@ -76,6 +79,7 @@ def test_other_keyboards_and_injected_input_give_nothing(keys, name):
 
 def test_name_is_compared_without_case(keys):
     assert keys.accept(A, MAKE, RK.lower()) == index(9)
+    assert keys.accept(B, MAKE, RECEIVER.lower()) == index(34)
 
 
 def test_shift_added_by_the_keyboard_gives_nothing(keys):
@@ -289,6 +293,24 @@ def test_name_is_asked_once_per_device(windows, listener, heard):
         windows.type(code)
         next_key(heard)
     assert windows.name_requests == 1
+
+
+def test_a_reused_handle_does_not_pass_for_the_rk_keyboard(windows, listener, heard, monkeypatch):
+    """Windows peut donner à un autre clavier le numéro du RK débranché."""
+    now = [100.0]
+    monkeypatch.setattr(key_listener, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    listener.start()
+    windows.type(A)
+    assert next_key(heard) == index(9)
+    windows.names[1] = OTHER
+    now[0] += 10.1
+    windows.type(B)
+    wait_for_inputs(windows, 2)
+    assert heard.empty() and windows.name_requests == 2
+    windows.names[1] = RK
+    now[0] += 10.1
+    windows.type(B)
+    assert next_key(heard) == index(34)
 
 
 def test_name_is_asked_again_after_a_failure(windows, listener, heard):
