@@ -814,6 +814,7 @@ def test_wireless_is_told_as_an_information(bench, panel):
         ("asleep", "Le clavier ne répond pas en sans fil : éteint, en veille ou hors de portée."),
         ("not_s98", "Le clavier relié au récepteur n'est pas un S98."),
         ("idle", "En pause sans fil : reprise dès que vous touchez au PC."),
+        ("searching", "Recherche du clavier sans fil…"),
     ],
 )
 def test_wireless_waits_are_explained(panel, reason, text):
@@ -1112,9 +1113,9 @@ def test_unexpected_error_is_explained_until_the_light_is_switched_on_again(benc
 
 def test_every_waiting_reason_has_a_text():
     reasons = {status for status in get_args(Status) if status != "ready"} | {"rk_running", "open", "paused"}
-    reasons |= {"wireless", "asleep", "not_s98", "idle"}
+    reasons |= {"wireless", "searching", "asleep", "not_s98", "idle"}
     assert set(messages.LIGHTING) == reasons
-    assert all(text.endswith(".") for text in messages.LIGHTING.values())
+    assert all(text.endswith((".", "…")) for text in messages.LIGHTING.values())
 
 
 # --- Aperçu ---

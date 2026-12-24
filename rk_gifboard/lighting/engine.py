@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from threading import Condition, Thread
 
-from ..protocol.discovery import Selection
+from ..protocol.discovery import PID_WIRELESS, Selection
 from ..protocol.transport import DeviceGone
 from ..protocol.wireless import KeyboardAsleep, NotAnS98
 from .layout import KEYS
@@ -22,7 +22,7 @@ _RESUME_S = 1.0  # délai avant de réécrire après tout envoi au clavier, mise
 _STOP_S = 2.0  # attente maximale d'une écriture bloquée
 _IDLE_S = 300.0  # sans fil, l'éclairage s'arrête après ce temps sans action sur le PC
 _WATCH_S = 0.5  # attente entre deux recherches d'une action, pendant cette pause
-_CHECK_S = 10.0  # sans fil, délai entre deux vérifications que le clavier est toujours là
+_SEARCH_S = 10.0  # sans fil, délai entre deux recherches d'un câble que la fenêtre n'aurait pas vu passer
 
 State = tuple[str, str]
 _ON: State = ("on", "")
@@ -32,16 +32,24 @@ _FAILED: State = ("off", "error")
 _PAUSED: State = ("paused", "")
 _RK_RUNNING: State = ("waiting", "rk_running")
 _IDLE: State = ("waiting", "idle")
+_SEARCHING: State = ("waiting", "searching")
+_ASLEEP: State = ("waiting", "asleep")
+_NOT_S98: State = ("waiting", "not_s98")
+_UNREACHABLE: State = ("waiting", "open")
 
 
-def _reason(error: DeviceGone) -> str:
+def _refusal(error: DeviceGone) -> State:
     match error:
         case KeyboardAsleep():
-            return "asleep"
+            return _ASLEEP
         case NotAnS98():
-            return "not_s98"
+            return _NOT_S98
         case _:
-            return "open"
+            return _UNREACHABLE
+
+
+def _by_receiver(selection: Selection) -> bool:
+    return selection.device is not None and selection.device.pid == PID_WIRELESS
 
 
 class LightingEngine:
@@ -95,7 +103,8 @@ class LightingEngine:
         self._output: LightOutput | None = None
         self._reported = _OFF
         self._next_image = -math.inf
-        self._check_at = -math.inf
+        self._search_at = -math.inf
+        self._refused: State | None = None  # raison du dernier refus, si l'ouverture a échoué
         self._idle = False  # en pause sans fil, personne ne touchant au PC
 
     @property
@@ -246,7 +255,7 @@ class LightingEngine:
             settings = self._settings
 
         if self._idle:
-            self._idle = self._idle_s() >= _IDLE_S
+            self._stay_idle()
         elif self._output is None:
             self._open()
         elif (delay := self._next_image - self._clock()) > 0:
@@ -262,9 +271,19 @@ class LightingEngine:
         with self._changed:
             self._to_cable = False  # avant la recherche : un câble branché pendant qu'elle dure en demande une autre
         selection = self._device_source()
+        self._search_at = self._clock() + _SEARCH_S
         if selection.status != "ready":
-            self._retry_later(selection.status)
+            self._retry_later(("waiting", selection.status))
             return
+        if _by_receiver(selection):
+            if self._idle_s() >= _IDLE_S:
+                self._idle = True
+                self._report_unless_blocked(_IDLE)
+                return
+            # L'ouverture peut durer : la raison d'avant ne doit pas rester affichée. Mais après un refus, celle du
+            # refus reste, sinon la page clignoterait à chaque essai.
+            if self._reported not in (_ASLEEP, _NOT_S98, self._refused):
+                self._report_unless_blocked(_SEARCHING)
         with self._changed:
             # La recherche a pu durer : un arrêt ou une pause a pu arriver.
             if self._blocked() or self._clock() < self._resume_at:
@@ -277,9 +296,10 @@ class LightingEngine:
             abandoned = self._interrupted()
             self._set_free()
             if not abandoned:  # sinon ce n'est pas une panne : rien à annoncer, et rien à attendre
-                self._retry_later(_reason(error))
+                self._refused = _refusal(error)
+                self._retry_later(self._refused)
             return
-        self._check_at = self._clock() + _CHECK_S
+        self._refused = None
 
     def _send(self, settings: LightSettings) -> None:
         begin = self._clock()
@@ -289,34 +309,44 @@ class LightingEngine:
             self._close_output()
             self._report_unless_blocked(_IDLE)
             return
-        if wireless and begin >= self._check_at:
-            self._check()
-            return
+        if wireless:
+            self._look_for_cable()
         colors = render(settings, self._phase.now(), self._ripples.current())
         try:
-            self._output.show({key.led: color for key, color in zip(KEYS, colors, strict=True)}, settings.still)
+            shown = self._output.show({key.led: color for key, color in zip(KEYS, colors, strict=True)}, settings.still)
         except DeviceGone as error:
             self._close_output()
-            self._retry_later(_reason(error))
+            self._retry_later(_refusal(error))
             return
         # Sans fil, la sortie a déjà laissé une pause après chaque paquet.
         gap = 0 if wireless else _GAP_S
         self._next_image = max(self._clock() + gap, begin + _PERIOD_S)
-        self._report_unless_blocked(_WIRELESS if wireless else _ON)
+        if shown:
+            self._report_unless_blocked(_WIRELESS if wireless else _ON)
 
-    def _check(self) -> None:
-        """Rouvre le récepteur, ce qui redemande si le clavier répond : il accepte les images même sans clavier."""
-        self._close_output(going_on=True)
-        try:
-            self._open()
-        finally:
-            if self._output is None:
-                self._ripples.clear()
+    def _stay_idle(self) -> None:
+        """Pause sans fil : jusqu'à une action sur le PC, le récepteur n'est ni ouvert ni interrogé."""
+        if self._idle_s() >= _IDLE_S:
+            self._look_for_cable()
+            return
+        self._idle = False
+        with self._changed:
+            self._retry_at = -math.inf
 
-    def _retry_later(self, reason: str) -> None:
+    def _look_for_cable(self) -> None:
+        """Sans rien fermer. `set_cable` ne dit rien d'un câble revenu entre deux regards de la fenêtre."""
+        if self._clock() < self._search_at:
+            return
+        selection = self._device_source()
+        self._search_at = self._clock() + _SEARCH_S
+        if selection.device is not None and not _by_receiver(selection):
+            with self._changed:
+                self._to_cable = True
+
+    def _retry_later(self, state: State) -> None:
         with self._changed:
             self._retry_at = self._clock() + self._retry_s
-        self._report_unless_blocked(("waiting", reason))
+        self._report_unless_blocked(state)
 
     def _give_up(self) -> None:
         with self._changed:
@@ -331,9 +361,8 @@ class LightingEngine:
         # Annoncé même si « on » ne l'a jamais été : sinon la page se croirait allumée.
         self._report(off, force=True)
 
-    def _close_output(self, going_on: bool = False) -> None:
-        if not going_on:
-            self._ripples.clear()  # l'éclairage s'arrête : aucune touche ne reste en mémoire
+    def _close_output(self) -> None:
+        self._ripples.clear()  # l'éclairage s'arrête : aucune touche ne reste en mémoire
         output, self._output = self._output, None
         try:
             output.close()

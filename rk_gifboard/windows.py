@@ -34,7 +34,9 @@ def idle_seconds() -> float:
     if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
         return 0.0
     # Sur 32 bits comme `dwTime` : la différence reste juste quand le compteur repart de zéro, tous les 49,7 jours.
-    return ((ctypes.windll.kernel32.GetTickCount() - last.dwTime) & 0xFFFFFFFF) / 1000
+    elapsed = (ctypes.windll.kernel32.GetTickCount() - last.dwTime) & 0xFFFFFFFF
+    # Une action notée un instant après l'heure lue donnerait 49 jours.
+    return elapsed / 1000 if elapsed < 0x80000000 else 0.0
 
 
 def allow_foreground() -> None:

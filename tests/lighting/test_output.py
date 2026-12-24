@@ -8,7 +8,7 @@ from rk_gifboard.lighting.settings import LightSettings, render
 from rk_gifboard.protocol.discovery import KNOWN_VERSION, PID_WIRED, PID_WIRELESS, DeviceInfo
 from rk_gifboard.protocol.packets import lighting_packet
 from rk_gifboard.protocol.transport import DeviceGone, LatestTransport
-from rk_gifboard.protocol.wireless import live_packets
+from rk_gifboard.protocol.wireless import KeyboardAsleep, live_packets
 
 CABLE = DeviceInfo(b"cable", PID_WIRED, KNOWN_VERSION, 0xFF02, 2, 520, 8)
 RECEIVER = DeviceInfo(b"recepteur", PID_WIRELESS, 0x0100, 0xFF02, 2, 0, 64)
@@ -23,6 +23,8 @@ class Receiver:
         self.now, self.write_s = 100.0, write_s
         self.sent, self.pauses, self.closed = [], [], False
         self.asked = lambda: False
+        self.questions, self.answers = [], []  # instants des questions, états du clavier à lire
+        self.answered = 0  # questions auxquelles le test a déjà répondu
         self.output = WirelessOutput(self, lambda: self.now, self.sleep, lambda: self.asked())
 
     def send(self, report):
@@ -33,8 +35,19 @@ class Receiver:
         self.pauses.append((len(self.sent), delay))
         self.now += delay
 
+    def ask_online(self):
+        self.questions.append(round(self.now, 3))
+        self.sent.append("question")
+
+    def online(self):
+        return self.answers.pop(0) if self.answers else None
+
     def close(self):
         self.closed = True
+
+    def show_at(self, second, still=True):
+        self.now = 100.0 + second
+        return self.shown(FEW, still)
 
     def shown(self, colors, still=False):
         """Paquets envoyés pour cette image."""
@@ -55,7 +68,7 @@ def test_wired_bytes_are_unchanged(still):
     keyboard = LatestTransport()
     wired = WiredOutput(keyboard)
     for _ in range(2):  # même inchangée, une image part à chaque fois
-        wired.show(colors, still)
+        assert wired.show(colors, still)
         assert keyboard.last == lighting_packet(colors)
     assert keyboard.count == 2 and not wired.wireless
     wired.close()
@@ -83,7 +96,7 @@ def test_an_unchanged_image_is_sent_again_after_half_a_second(receiver):
 
 
 def test_a_changed_image_leaves_at_once(receiver):
-    receiver.shown(FEW)
+    assert receiver.output.show(FEW, False)
     changed = {**FEW, 9: (0, 255, 0)}
     assert receiver.shown(changed) == live_packets(changed, 6)
     assert receiver.shown(FEW) == live_packets(FEW, 6)
@@ -113,7 +126,8 @@ def test_an_abandoned_image_replaces_the_one_before(receiver):
 
 def test_nothing_is_sent_once_the_keyboard_is_asked_for(receiver):
     receiver.asked = lambda: True
-    assert receiver.shown(FEW) == [] and receiver.pauses == []
+    assert not receiver.output.show(FEW, False)
+    assert receiver.sent == [] and receiver.pauses == []
 
 
 def test_a_lost_receiver_is_reported(receiver):
@@ -142,3 +156,66 @@ def test_each_device_gets_its_own_output(monkeypatch):
     assert not open_output(CABLE).wireless
     assert open_output(RECEIVER, interrupted).wireless
     assert opened == [(CABLE,), (RECEIVER, interrupted)]
+
+
+def test_an_unchanged_drawing_is_not_recomputed(receiver, monkeypatch):
+    computed = []
+    monkeypatch.setattr(output, "live_packets", lambda *args: computed.append(args) or live_packets(*args))
+    for n in range(20):
+        receiver.show_at(n / 10)
+    assert len(computed) == 1
+    receiver.shown(FEW, still=False)
+    receiver.shown(dict(FEW), still=False)
+    receiver.shown(MANY)
+    assert [most for _, most in computed] == [25, 6, 6]
+
+
+# --- Le clavier est-il toujours là ? ---
+
+
+def test_an_unchanged_drawing_still_asks_every_ten_seconds(receiver):
+    for tenth in range(0, 320):
+        if receiver.questions and len(receiver.questions) != receiver.answered:
+            receiver.answers, receiver.answered = [True], len(receiver.questions)
+        receiver.show_at(tenth / 10)
+    first, *others = receiver.questions
+    assert first == pytest.approx(110, abs=0.15)
+    assert [b - a for a, b in zip([first, *others], others, strict=False)] == pytest.approx([10, 10], abs=0.35)
+
+
+def test_the_question_follows_a_whole_image_and_its_pause(receiver):
+    receiver.now = 111.0
+    sent = receiver.shown(MANY)
+    assert sent == [*live_packets(MANY, 6), "question"]
+    assert receiver.pauses == [(n, 0.012) for n in range(1, len(sent) + 1)]
+    receiver.asked = lambda: True
+    receiver.now = 130.0
+    assert receiver.shown(FEW) == []
+
+
+def test_a_keyboard_that_says_no_is_asleep_at_once(receiver):
+    receiver.show_at(0)
+    receiver.answers = [False]
+    with pytest.raises(KeyboardAsleep):
+        receiver.show_at(0.04)
+    assert receiver.questions == []
+
+
+def test_silence_counts_after_three_questions(receiver):
+    asleep_at = None
+    for tick in range(0, 400):
+        try:
+            receiver.show_at(tick / 25)
+        except KeyboardAsleep:
+            asleep_at = tick / 25
+            break
+    assert receiver.questions == pytest.approx([110, 111, 112], abs=0.15)
+    assert asleep_at == pytest.approx(13, abs=0.15)
+
+
+def test_an_answer_forgets_the_silence_before_it(receiver):
+    for tick in range(0, 25 * 24):
+        if len(receiver.questions) == 3 and not receiver.answered:
+            receiver.answers, receiver.answered = [True], 1
+        receiver.show_at(tick / 25)
+    assert receiver.questions == pytest.approx([110, 111, 112, 122, 123], abs=0.2)

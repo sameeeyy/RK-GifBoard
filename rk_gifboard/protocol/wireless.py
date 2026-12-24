@@ -19,6 +19,7 @@ REPORT_SIZE = 20
 CMD_LIVE = 0x88
 CMD_IDENTITY = 0x05  # ne fait que lire
 CMD_ONLINE = 0x07  # ne fait que lire
+_NOTICE = 0x0A  # annonce envoyée d'elle-même par le récepteur, jamais demandée
 ALLOWED_COMMANDS = frozenset({CMD_LIVE, CMD_IDENTITY, CMD_ONLINE})
 
 _PIECE = 14  # octets de données par paquet
@@ -31,7 +32,7 @@ _PAUSE_S = 0.012  # pause laissée après chaque paquet, comme le logiciel RK
 _ANSWER_S = 1.0  # attente d'une réponse avant de reposer la question
 _OPENING_S = 3.0  # pour les deux questions ensemble
 _POLL_MS = 100  # au plus entre deux regards sur `cancelled`
-_STALE = 64  # rapports en attente jetés au plus avant une question
+_STALE = 64  # rapports en attente lus d'affilée, au plus
 
 
 class KeyboardAsleep(DeviceGone):
@@ -50,7 +51,16 @@ def _report(command: int, count: int, index: int, fifth: int, data: bytes = b"")
 # Les deux seules questions permises. La longueur est celle que le logiciel RK annonce pour chacune.
 _ASK_ONLINE = _report(CMD_ONLINE, 1, 0, 0)
 _ASK_IDENTITY = _report(CMD_IDENTITY, 1, 0, len(_S98))
+_GONE = bytes([2, 0])  # données de l'annonce : le clavier n'est plus en ligne
 _MAX_PACKETS = math.ceil(_MAX_DATA / _PIECE)
+
+
+def _data(report: bytes, command: int) -> bytes:
+    """Données d'un rapport reçu pour `command`, vides s'il s'agit d'autre chose ou d'un refus."""
+    # La somme de contrôle des réponses n'est pas fiable : le clavier en envoie de fausses.
+    if len(report) > 5 and report[:2] == bytes([REPORT_ID, command]) and not report[2] & 0x80:
+        return report[5 : 5 + min(report[4] & 15, _PIECE)]
+    return b""
 
 
 def check_wireless_report(report: bytes) -> None:
@@ -210,6 +220,26 @@ class WirelessTransport:
         if written < 0:
             raise DeviceGone("envoi impossible")
 
+    def ask_online(self) -> None:
+        """Redemande si le clavier est là, sans attendre. `online` lira la réponse."""
+        self.send(_ASK_ONLINE)
+
+    def online(self) -> bool | None:
+        """Lit sans attendre tout ce qui est arrivé. Dernière nouvelle du clavier : là, parti, ou None sans nouvelle."""
+        news = None
+        try:
+            for _ in range(_STALE):
+                report = bytes(self._handle.read(self._INPUT_SIZE, 0))
+                if not report:
+                    break
+                if data := _data(report, CMD_ONLINE):
+                    news = data[0] == 1
+                elif _data(report, _NOTICE)[:2] == _GONE:
+                    news = False
+        except OSError as error:
+            raise DeviceGone("lecture impossible") from error
+        return news
+
     def close(self) -> None:
         try:
             self._handle.close()
@@ -229,12 +259,8 @@ class WirelessTransport:
             self._sleep(_PAUSE_S)
             end = min(time.monotonic() + _ANSWER_S, deadline)
             while (left := end - time.monotonic()) > 0:
-                # La somme de contrôle des réponses n'est pas fiable : le clavier en envoie de fausses.
-                answer = self._read(min(_POLL_MS, math.ceil(left * 1000)))
-                if len(answer) > 5 and answer[:2] == bytes([REPORT_ID, command]) and not answer[2] & 0x80:
-                    data = answer[5 : 5 + min(answer[4] & 15, _PIECE)]
-                    if data:
-                        return data
+                if data := _data(self._read(min(_POLL_MS, math.ceil(left * 1000))), command):
+                    return data
         raise KeyboardAsleep("pas de réponse")
 
     def _read(self, timeout_ms: int) -> bytes:

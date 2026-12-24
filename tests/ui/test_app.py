@@ -205,6 +205,12 @@ def test_real_light_uses_the_receiver_only_without_the_cable(real, qtbot, monkey
         def send(self, report):
             pass
 
+        def ask_online(self):
+            pass
+
+        def online(self):
+            return None
+
         def close(self):
             opened.append("fermé")
 

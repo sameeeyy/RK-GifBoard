@@ -29,6 +29,10 @@ def at(monkeypatch, last, now, works=True):
         (0x7FFFFF00, 0x80000100, 0.512),  # l'entier signé devient négatif
         (0xFFFFFF00, 0x00000100, 0.512),  # le compteur repart de zéro tous les 49,7 jours
         (0xFFFFFFFF, 0, 0.001),
+        (1016, 1000, 0),  # une action notée juste après la lecture de l'heure
+        (0x00000010, 0xFFFFFFF0, 0),
+        (0, 0x7FFFFFFF, 2147483.647),
+        (0, 0x80000000, 0),
     ],
 )
 def test_idle_time(monkeypatch, last, now, seconds):

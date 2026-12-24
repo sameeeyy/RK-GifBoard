@@ -472,3 +472,75 @@ def test_failing_close_still_frees_the_receiver(clock):
     with pytest.raises(RuntimeError):
         transport.close()
     assert the_receiver_is_free(clock)
+
+
+# --- Clavier toujours là, récepteur ouvert ---
+
+GONE = report("13 0a 01 00 04 02 00")
+
+
+def test_asking_again_sends_one_question_without_waiting(clock):
+    handle, sleeps = Handle(clock), []
+    transport = open_transport(handle, sleeps)
+    begin, before = clock.now, len(sleeps)
+    transport.ask_online()
+    assert handle.sent == [ASK_ONLINE, ASK_IDENTITY, ASK_ONLINE]
+    assert transport.online() is True
+    assert transport.online() is None
+    assert clock.now == begin and len(sleeps) == before
+    transport.close()
+
+
+@pytest.mark.parametrize(
+    "waiting, answer",
+    [
+        ([], None),
+        ([ONLINE], True),
+        ([ASLEEP], False),
+        ([GONE], False),
+        ([NOTICE], None),
+        ([S98, report("13 07 81 00 01 00"), report("09 07 01 00 01 00")], None),
+        ([report("13 0a 81 00 04 02 00"), report("13 0a 01 00 04 05 00"), b"\x13\x0a"], None),
+        ([ONLINE, GONE], False),
+        ([ASLEEP, ONLINE], True),  # la dernière nouvelle compte
+    ],
+    ids=["rien", "là", "en veille", "parti", "revenu", "autres", "autres annonces", "puis parti", "puis là"],
+)
+def test_news_of_the_keyboard(clock, waiting, answer):
+    handle = Handle(clock)
+    transport = open_transport(handle)
+    handle.queue = list(waiting)
+    assert transport.online() is answer
+    assert handle.queue == []
+    transport.close()
+
+
+def test_endless_notices_do_not_hold_the_light(clock):
+    handle = Handle(clock)
+    transport = open_transport(handle)
+    handle.queue = [NOTICE] * 1000
+    assert transport.online() is None
+    assert 900 < len(handle.queue) < 1000
+    transport.close()
+
+
+@pytest.mark.parametrize("step", ["write", "read"])
+def test_receiver_pulled_out_while_watching(clock, step):
+    handle = Handle(clock)
+    transport = open_transport(handle)
+    handle.broken[step] = OSError("débranché")
+    with pytest.raises(DeviceGone) as caught:
+        transport.ask_online()
+        transport.online()
+    assert not isinstance(caught.value, KeyboardAsleep)
+    transport.close()
+
+
+def test_watching_ignores_the_cancelled_opening(clock):
+    wanted = []
+    handle = Handle(clock)
+    transport = open_transport(handle, cancelled=lambda: bool(wanted))
+    wanted.append(True)
+    transport.ask_online()
+    assert transport.online() is True
+    transport.close()
