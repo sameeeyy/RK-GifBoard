@@ -41,6 +41,7 @@ class LightSettings:
     keys: tuple[Color, ...] = ()  # le dessin, dans l'ordre de KEYS ; vide si « Mes touches » ne sert pas
     size: int = 50  # portée des ondes de l'effet réactif
     ground: Layer | None = None  # sous les ondes ; None : noir
+    ground_brightness: int = 80  # celle du fond ; `brightness` est alors celle des ondes
 
     def __post_init__(self) -> None:
         if self.effect not in EFFECTS and self.effect not in (PAINTED, REACTIVE):
@@ -48,8 +49,9 @@ class LightSettings:
         object.__setattr__(self, "colors", _checked_colors(self.colors))
         _check_speed(self.speed)
         _check_direction(self.direction)
-        if not 0 <= self.brightness <= 100:
-            raise ValueError(f"luminosité hors limites : {self.brightness}")
+        for brightness in (self.brightness, self.ground_brightness):
+            if not 0 <= brightness <= 100:
+                raise ValueError(f"luminosité hors limites : {brightness}")
         if not 1 <= self.size <= 100:
             raise ValueError(f"taille hors limites : {self.size}")
         if self.ground is not None and not (self.effect == REACTIVE and isinstance(self.ground, Layer)):
@@ -92,11 +94,25 @@ def _check_speed(speed: int) -> None:
 def render(settings: LightSettings, phase: float, hits: Sequence[Hit] = ()) -> list[Color]:
     """Une couleur par touche, dans l'ordre de KEYS. Les frappes ne servent qu'à l'effet réactif."""
     if settings.effect == REACTIVE:
-        ground = _draw(settings.ground, settings.keys, phase) if settings.ground else [BLACK] * len(KEYS)
-        colors = draw_waves(ground, hits, phase, settings.colors, settings.size)
-    else:
-        colors = _draw(settings, settings.keys, phase)
+        return _draw_reactive(settings, phase, hits)
+    colors = _draw(settings, settings.keys, phase)
     return [dark(color, settings.brightness / 100) for color in colors]
+
+
+def _draw_reactive(settings: LightSettings, phase: float, hits: Sequence[Hit]) -> list[Color]:
+    below = settings.ground_brightness if settings.ground else 0
+    # Le plus lumineux des deux est dessiné en plein, l'autre à proportion : les limites de confort des ondes se
+    # calculent ainsi comme à pleine lumière.
+    most = max(settings.brightness, below)
+    if not most:
+        return [BLACK] * len(KEYS)
+    colors = [BLACK] * len(KEYS)
+    if below:
+        colors = [dark(color, below / most) for color in _draw(settings.ground, settings.keys, phase)]
+    if settings.brightness:  # à 0, des ondes noires assombriraient le fond
+        waves = tuple(dark(color, settings.brightness / most) for color in settings.colors)
+        colors = draw_waves(colors, hits, phase, waves, settings.size)
+    return [dark(color, most / 100) for color in colors]
 
 
 def _draw(layer: LightSettings | Layer, keys: tuple[Color, ...], phase: float) -> list[Color]:

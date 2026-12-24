@@ -240,7 +240,8 @@ def test_default_look_of_painted_keys():
 
 DRAWN = Layer(PAINTED, ((255, 255, 255),), "right")
 AURORA = Layer("aurora", ((1, 2, 3),), "left")
-WAVE = LightSettings(REACTIVE, FIRE.colors, 12, "up", 34, size=7, ground=AURORA)
+# Un fichier sans luminosité de fond donne au fond celle des ondes
+WAVE = LightSettings(REACTIVE, FIRE.colors, 12, "up", 34, size=7, ground=AURORA, ground_brightness=34)
 
 
 def test_reactive_survives_a_reload(store):
@@ -287,6 +288,21 @@ def test_damaged_drawing_under_the_waves_becomes_black(tmp_path):
 def test_damaged_new_fields_do_not_lose_an_ambience(tmp_path):
     damaged = GOOD | {"keys": None, "size": "x", "ground": {"effect": 3}}
     assert load(tmp_path, {"presets": {"a": damaged}}).presets == {"a": FIRE}
+
+
+def test_ground_brightness_of_an_older_file_follows_the_waves(tmp_path):
+    """Un préréglage de la première 1.2 garde l'aspect qu'il avait."""
+    layer = {"effect": "aurora", "colors": [[1, 2, 3]], "direction": "up"}
+    old = GOOD | {"effect": REACTIVE, "keys": [], "size": 7, "ground": layer, "brightness": 35}
+    state = load(tmp_path, {"current": old, "presets": {"Nuit": old}})
+    assert state.current.ground_brightness == state.presets["Nuit"].ground_brightness == 35
+
+
+@pytest.mark.parametrize("value", [None, "x", -1, 101, 5.5, True])
+def test_damaged_ground_brightness_takes_its_default(tmp_path, value):
+    data = GOOD | {"effect": REACTIVE, "keys": [], "size": 7, "ground": None, "ground_brightness": value}
+    state = load(tmp_path, {"current": data})
+    assert state.current.effect == REACTIVE and state.current.ground_brightness == 80
 
 
 def test_default_look_of_reactive():

@@ -20,9 +20,9 @@ from rk_gifboard.media.animation import Animation, Frame, Origin
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
 from rk_gifboard.protocol.transport import FakeTransport, LatestTransport, accept, reject
 from rk_gifboard.settings import KeyStore, Settings
+from rk_gifboard.ui import main_window
 from rk_gifboard.ui.cards import plain_tooltip
 from rk_gifboard.ui.lighting_controller import LightingController
-from rk_gifboard.ui import main_window
 from rk_gifboard.ui.main_window import MainWindow
 from rk_gifboard.ui.upload_controller import UploadController
 from tests.ui.test_lighting_controller import FakeListener

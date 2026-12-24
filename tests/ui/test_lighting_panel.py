@@ -688,6 +688,36 @@ def test_least_size_is_written(bench, panel):
     assert bench.open().reactive.size_label.text() == "1 %"
 
 
+def test_waves_and_ground_brightness_are_separate(bench, panel):
+    bench.reactive("Aurore")
+    panel.brightness.setValue(100)
+    panel.ground_brightness.setValue(15)
+    settings = panel.settings()
+    assert (settings.brightness, settings.ground_brightness) == (100, 15)
+    assert panel.ground_brightness_label.text() == "15 %" and bench.changed[-1] == settings
+    bench.save_preset("Nuit")
+    panel.effect_buttons["aurora"].click()
+    assert panel.settings().ground_brightness == 80  # ne sert qu'au réactif
+    panel.effect_buttons[REACTIVE].click()
+    assert panel.settings().ground_brightness == 15
+    panel.ground_brightness.setValue(60)
+    bench.pick("Nuit")
+    assert panel.settings() == settings
+    panel.save_pending()
+    assert bench.open().settings() == settings
+
+
+def test_ground_brightness_shows_only_when_it_is_useful(bench, panel):
+    panel.show()
+    assert not panel.ground_brightness.isVisible() and not panel.waves_name.isVisible()
+    bench.reactive()
+    assert panel.ground_brightness.isVisible() and not panel.ground_brightness.isEnabled()
+    bench.reactive("Aurore")
+    assert panel.ground_brightness.isEnabled()
+    panel.effect_buttons[PAINTED].click()
+    assert panel.brightness.isVisible() and not panel.ground_brightness.isVisible()
+
+
 def test_reactive_preset_round_trip(bench, panel):
     panel.show()
     bench.paint()

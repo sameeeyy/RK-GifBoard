@@ -163,7 +163,7 @@ def test_an_old_wave_fades_before_it_is_dropped():
     ids=["noir", "touches", "aurore"],
 )
 def test_ground_shows_through(ground, keys):
-    settings = reactive(ground=ground, keys=keys, size=1, brightness=60)
+    settings = reactive(ground=ground, keys=keys, size=1, brightness=60, ground_brightness=60)
     if ground is None:
         expected = DARK
     else:
@@ -172,6 +172,24 @@ def test_ground_shows_through(ground, keys):
     image = render(settings, 7.0, [Hit(G, 7.0, 0)])
     assert image[G] == (153, 153, 153)
     assert all(image[key] == expected[key] for key in range(len(KEYS)) if distance(key, G) > 0.5)
+
+
+@pytest.mark.parametrize("waves, below", [(100, 20), (30, 90), (60, 60), (0, 50), (50, 0), (0, 0)])
+def test_waves_and_ground_have_their_own_brightness(waves, below):
+    ground = Layer(PAINTED, (WHITE,), "right")
+    settings = reactive(ground=ground, keys=(GREEN,) * 99, size=1, brightness=waves, ground_brightness=below)
+    image = render(settings, 7.0, [Hit(G, 7.0, 0)])
+    level = round(255 * below / 100)
+    assert render(settings, 7.0) == [(0, level, 0)] * 99
+    assert image[ESC] == (0, level, 0)
+    struck = (round(2.55 * waves),) * 3 if waves else (0, level, 0)  # à 0, pas d'onde, donc rien n'assombrit le fond
+    assert max(abs(a - b) for a, b in zip(image[G], struck, strict=True)) <= 1
+
+
+def test_bright_waves_on_a_dim_ground_never_pulse():
+    settings = reactive(size=100, speed=100, ground=Layer("aurora", (GREEN, WHITE), "right"), ground_brightness=20)
+    for strikes in (one_key(4), one_key(5), random_keys(15)):
+        assert not flashes(typed(settings, strikes, seconds=4), step=0.1)
 
 
 def test_ambiences_ignore_hits():

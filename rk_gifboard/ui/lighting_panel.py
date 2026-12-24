@@ -168,6 +168,14 @@ class LightingPanel(QWidget):
 
         self.speed, self.speed_label, speed = self._slider("Vitesse", 1, "speed")
         self.brightness, self.brightness_label, brightness = self._slider("Luminosité", 0, "brightness")
+        self.ground_brightness, self.ground_brightness_label, below = self._slider(
+            "Luminosité du fond", 0, "ground_brightness"
+        )
+        self.waves_name = QLabel("Ondes", objectName="muted")
+        self.ground_name = QLabel("Fond", objectName="muted")
+        brightness.insertWidget(0, self.waves_name)
+        brightness.addWidget(self.ground_name)
+        brightness.addLayout(below, 1)
 
         self.presets = QComboBox(placeholderText="Choisir…", accessibleName="Préréglages")
         self.presets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -308,6 +316,13 @@ class LightingPanel(QWidget):
         self.brightness.setValue(settings.brightness)
         # Écrit ici : au minimum, un curseur neuf ne signale aucun changement.
         self.brightness_label.setText(f"{settings.brightness} %")
+        self.brightness.setAccessibleName("Luminosité des ondes" if reactive else "Luminosité")
+        for widget in (self.waves_name, self.ground_name, self.ground_brightness, self.ground_brightness_label):
+            widget.setVisible(reactive)
+        self.ground_brightness.setValue(settings.ground_brightness)
+        self.ground_brightness_label.setText(f"{settings.ground_brightness} %")
+        for widget in (self.ground_name, self.ground_brightness, self.ground_brightness_label):
+            widget.setEnabled(settings.ground is not None)  # rien à régler sous un fond noir
         self._show_preset()
         self._show_status()
 
@@ -338,7 +353,9 @@ class LightingPanel(QWidget):
         if below and below.effect != PAINTED:
             self.state.looks[below.effect] = Look(below.colors, below.direction)
         ground = below.effect if below else NO_GROUND
-        self.state.looks[REACTIVE] = Look(settings.colors, settings.direction, settings.size, ground)
+        self.state.looks[REACTIVE] = Look(
+            settings.colors, settings.direction, settings.size, ground, settings.ground_brightness
+        )
         self.reactive.show_values(settings.size, ground)
 
     def _look(self, effect: str) -> Look:
@@ -349,7 +366,14 @@ class LightingPanel(QWidget):
         below = self._below(look.ground if name == REACTIVE else NO_GROUND)
         if name == PAINTED:
             below["keys"] = self.state.painting
-        self._change(effect=name, colors=look.colors, direction=look.direction, size=look.size, **below)
+        self._change(
+            effect=name,
+            colors=look.colors,
+            direction=look.direction,
+            size=look.size,
+            ground_brightness=look.ground_brightness,
+            **below,
+        )
         self._select(0)
 
     def _below(self, ground: str) -> dict:

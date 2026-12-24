@@ -21,6 +21,7 @@ _WHITE: Color = (255, 255, 255)
 _UNPAINTED: tuple[Color, ...] = ((0, 0, 0),) * len(KEYS)
 _BRUSH: Color = (255, 180, 84)
 _SIZE = LightSettings.size
+_GROUND_BRIGHTNESS = LightSettings.ground_brightness
 NO_GROUND = "none"
 
 
@@ -33,6 +34,7 @@ class Look:
     # Ne servent qu'à l'effet réactif
     size: int = _SIZE
     ground: str = NO_GROUND  # ou « keys », ou une ambiance
+    ground_brightness: int = _GROUND_BRIGHTNESS
 
 
 def default_look(effect: str) -> Look:
@@ -128,6 +130,8 @@ def _settings(data: object, painting: tuple[Color, ...] | None = None) -> LightS
             keys,
             _size(data.get("size")),
             ground,
+            # Avant ce réglage, le fond avait la luminosité des ondes.
+            _ground_brightness(data.get("ground_brightness", data["brightness"] if effect == REACTIVE else None)),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -147,6 +151,10 @@ def _size(data: object) -> int:
     return data if type(data) is int and 1 <= data <= 100 else _SIZE
 
 
+def _ground_brightness(data: object) -> int:
+    return data if type(data) is int and 0 <= data <= 100 else _GROUND_BRIGHTNESS
+
+
 def _looks(data: object) -> dict[str, Look]:
     if not isinstance(data, dict):
         return {}
@@ -159,7 +167,13 @@ def _looks(data: object) -> dict[str, Look]:
         ground = value.get("ground")
         if ground not in (PAINTED, *EFFECTS):
             ground = NO_GROUND
-        looks[effect] = Look(checked.colors, checked.direction, _size(value.get("size")), ground)
+        looks[effect] = Look(
+            checked.colors,
+            checked.direction,
+            _size(value.get("size")),
+            ground,
+            _ground_brightness(value.get("ground_brightness")),
+        )
     return looks
 
 
