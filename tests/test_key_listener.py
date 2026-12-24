@@ -147,6 +147,8 @@ class FakeWindows:
 
     def get_message(self, message, *_):
         number, self.current = self.messages.get(timeout=10)
+        if number is None:
+            return -1  # erreur de GetMessage
         message._obj.message = number
         return 1
 
@@ -346,6 +348,49 @@ def test_stop_from_inside_the_call(windows):
     windows.messages = Queue()
     assert listener.start()  # et l'écoute peut repartir
     listener.stop()
+
+
+def test_stop_from_inside_the_call_ends_the_thread_without_another_event(windows):
+    listener = KeyListener(lambda _: listener.stop())
+    listener.start()
+    [thread] = listening()
+    windows.type(A)
+    thread.join(2)
+    ended = not thread.is_alive()
+    windows.messages.put((0, None))  # si le fil attend encore, le libère pour ne pas gêner les autres tests
+    thread.join(5)
+    assert ended and len(windows.named("remove")) == len(windows.named("destroy")) == 1
+    windows.messages = Queue()
+    begin = time.monotonic()
+    assert listener.start() and time.monotonic() - begin < 1
+    listener.stop()
+
+
+def test_a_thread_that_cannot_start_is_a_refusal(windows, listener, monkeypatch, caplog):
+    def refuse(self):
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Thread, "start", refuse)
+        assert not listener.start()
+    assert len(caplog.records) == 1
+    listener.stop()
+    assert listener.start()
+
+
+def test_a_loop_that_ends_alone_is_logged_and_can_restart(windows, listener, heard, caplog):
+    listener.start()
+    [thread] = listening()
+    windows.type(A)
+    next_key(heard)
+    windows.messages.put((None, None))
+    thread.join(5)
+    assert not thread.is_alive() and len(windows.named("remove")) == 1
+    [record] = caplog.records
+    assert not any(character.isdigit() for character in record.getMessage())
+    assert listener.start()
+    listener.stop()
+    assert len(caplog.records) == 1  # un arrêt demandé ne se signale pas
 
 
 @pytest.mark.parametrize("culprit", ["on_key", "decode"])

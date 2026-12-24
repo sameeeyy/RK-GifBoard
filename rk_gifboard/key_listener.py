@@ -197,10 +197,15 @@ class KeyListener:
             if self._thread:
                 if self._thread.is_alive() and not self._stopping.is_set():
                     return True
-                self._thread.join()  # arrêté depuis `on_key`
+                self._thread.join()  # arrêté depuis `on_key`, ou de lui-même
             self._window, self._stopping, ready = None, Event(), Event()
             self._thread = Thread(target=self._run, args=(self._stopping, ready), name="touches", daemon=True)
-            self._thread.start()
+            try:
+                self._thread.start()
+            except RuntimeError:
+                log.warning("L'écoute des touches n'a pas pu démarrer : plus de fil disponible")
+                self._thread = None
+                return False
             ready.wait()
             if self._window is None:
                 self._thread.join()
@@ -211,7 +216,7 @@ class KeyListener:
     def stop(self) -> None:
         """Au retour, `on_key` ne sera plus appelé. Depuis `on_key` lui-même, l'appel en cours est le dernier."""
         if current_thread() is self._thread:
-            self._stopping.set()  # la boucle le voit au retour de `on_key` ; s'attendre soi-même bloquerait
+            self._stopping.set()  # vu dès le retour de `on_key` ; s'attendre soi-même bloquerait
             return
         with self._lock:
             if self._thread:
@@ -237,7 +242,13 @@ class KeyListener:
         names: dict[int, str] = {}
         message = wintypes.MSG()
         failed = False
-        while _get_message(ctypes.byref(message), None, 0, 0) > 0 and not stopping.is_set():
+        while not stopping.is_set():  # avant d'attendre : `on_key` a pu demander l'arrêt
+            received = _get_message(ctypes.byref(message), None, 0, 0)
+            if stopping.is_set():
+                return
+            if received <= 0:
+                log.warning("L'écoute des touches s'est arrêtée d'elle-même")
+                return
             if message.message == _WM_INPUT:
                 try:
                     self._handle(message.lParam, keys, names)
