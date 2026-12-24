@@ -44,7 +44,7 @@ class Bench:
         self.open_window()
 
     def open_window(self):
-        self.lighting = LightingController(lambda: self.selection, self.open_light)
+        self.lighting = LightingController(lambda: self.selection, self.open_light, lambda: self.rk)
         controller = UploadController(
             lambda: self.selection,
             self.open,
@@ -480,6 +480,13 @@ def test_page_dialogs_come_from_the_window(bench):
     assert list(panel.state.presets) == ["Mon aurore"]
 
 
+def bare_footer(window):
+    """La barre du bas ne montre que le message."""
+    others = (window.summary_label, window.reason_label, window.count_label, window.send_button)
+    hidden = (*others, window.progress, window.cancel_button)
+    return window.message_label.isVisible() and not any(widget.isVisible() for widget in hidden)
+
+
 def test_footer_is_hidden_on_the_lighting_page_except_while_sending(bench):
     reached, release = bench.pause_at(20)
     window = bench.window
@@ -490,16 +497,75 @@ def test_footer_is_hidden_on_the_lighting_page_except_while_sending(bench):
     window.refresh_device()
     assert not window.footer.isVisible()
     window.show_page("editor")
-    assert window.footer.isVisible()
+    assert window.footer.isVisible() and window.send_button.isVisible()
     with bench.qtbot.waitSignal(window.controller.finished):
         bench.click()
         assert reached.wait(5)
         window.show_page("lighting")
         assert window.footer.isVisible() and window.cancel_button.isVisible()
+        assert window.summary_label.isVisible() and window.reason_label.isVisible()
         release.set()
-    bench.qtbot.waitUntil(lambda: not window.footer.isVisible())
+
+
+@pytest.mark.parametrize("ending, text", [("done", "Envoyé"), ("rejected", "refusé"), ("cancelled", "annulé")])
+def test_upload_result_is_shown_on_the_lighting_page(bench, ending, text):
+    reached, release = threading.Event(), threading.Event()
+
+    def script(i, report):
+        if i == 20:
+            reached.set()
+            release.wait(5)
+        return (reject if ending == "rejected" and i >= 20 else accept)(i, report)
+
+    window = bench.window
+    bench.transport = FakeTransport(script)
+    bench.load()
+    bench.click()
+    assert reached.wait(5)
+    window.show_page("lighting")
+    if ending == "cancelled":
+        window.cancel_button.click()
+    release.set()
+    bench.qtbot.waitUntil(lambda: window._sent_digest is None)
+    assert text in window.message_label.text() and bare_footer(window)
+    window.refresh_device()
+    window.show_page("lighting")  # déjà sur cette page : rien ne change
+    assert bare_footer(window)
+
     window.show_page("editor")
-    assert window.footer.isVisible() and "Envoyé" in window.message_label.text()
+    assert window.message_label.isVisible() and text in window.message_label.text()
+    assert window.summary_label.isVisible() and window.count_label.isVisible() and window.send_button.isVisible()
+    window.show_page("lighting")
+    assert not window.footer.isVisible()
+
+
+@pytest.mark.parametrize("freed, text", [(True, "Heure envoyée"), (False, "pas libéré")])
+def test_time_result_is_shown_on_the_lighting_page(bench, freed, text):
+    window = bench.window
+    window.controller._free_keyboard = lambda: freed
+    window.show_page("lighting")
+    window.time_button.click()
+    bench.qtbot.waitUntil(lambda: text in window.message_label.text())
+    assert bare_footer(window)
+    window.show_page("themes")
+    assert window.message_label.isVisible() and window.send_button.isVisible()
+    window.show_page("lighting")
+    assert not window.footer.isVisible()
+
+
+def test_new_upload_replaces_the_message(bench):
+    window = bench.window
+    bench.load()
+    window.show_page("lighting")
+    window.time_button.click()
+    bench.qtbot.waitUntil(lambda: bare_footer(window))
+    reached, release = bench.pause_at(20)
+    with bench.qtbot.waitSignal(window.controller.finished):
+        window.send()
+        assert reached.wait(5)
+        assert window.cancel_button.isVisible() and not window.message_label.isVisible()
+        release.set()
+    assert "Envoyé" in window.message_label.text() and bare_footer(window)
 
 
 def test_light_pauses_during_an_upload_then_comes_back(bench):
@@ -587,7 +653,12 @@ def test_closing_during_an_upload_never_turns_the_light_back_on(bench):
     bench.answer = True
     bench.window.close()
     assert bench.window.isVisible()
+    # Moteur arrêté avant la fin de l'envoi, donc avant que le clavier lui soit rendu.
+    assert not light_thread()
+    bench.window.lighting_panel.switch.click()
+    assert not light_thread()
     release.set()
     bench.qtbot.waitUntil(lambda: not bench.window.isVisible())
     assert bench.transport.sent[-1][8] == 0x80 and bench.transport.closed
+    assert not bench.window.lighting_panel.is_on()
     assert len(bench.lights) == 1 and bench.lights[0].closed and not light_thread()

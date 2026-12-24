@@ -23,7 +23,7 @@ LIGHTING = {
     "absent": "Clavier non trouvé. Branchez le S98 avec son câble USB.",
     "unsupported": "L'appareil branché n'est pas pris en charge.",
     "open": "Clavier inaccessible : débranché, ou pris par un autre programme.",
-    "paused": "En pause pendant l'envoi à l'écran.",
+    "paused": "En pause pendant un envoi au clavier.",
 }
 
 

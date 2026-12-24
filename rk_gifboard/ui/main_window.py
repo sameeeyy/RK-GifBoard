@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
         self._sent_digest: str | None = None
         self._sending_since = 0.0
         self._closing = False
+        self._lighting_message = False  # message arrivé pendant que la page Éclairage est affichée
 
         self.setWindowTitle("RK GifBoard")
         self.setAcceptDrops(True)
@@ -308,6 +309,8 @@ class MainWindow(QMainWindow):
 
     def show_page(self, name: str) -> None:
         button, page = self._page_names[name]
+        if page is not self.pages.currentWidget():
+            self._lighting_message = False
         button.setChecked(True)
         self.pages.setCurrentWidget(page)
         if page in (self.gif_panel, self.theme_panel):
@@ -317,9 +320,19 @@ class MainWindow(QMainWindow):
         self._refresh_footer()
 
     def _refresh_footer(self) -> None:
-        """La barre d'envoi ne sert pas sur la page Éclairage, sauf pour suivre un envoi en cours."""
+        """Sur la page Éclairage, la barre ne montre que l'envoi en cours, ou le message arrivé sur cette page."""
         lighting = self.pages.currentWidget() is self.lighting_panel
-        self.footer.setVisible(not lighting or self._sent_digest is not None)
+        sending = self._sent_digest is not None
+        full = sending or not lighting
+        message = bool(self.message_label.text()) and (not lighting or self._lighting_message)
+        self.summary_label.setVisible(full)
+        self.reason_label.setVisible(full and bool(self.reason_label.text()))
+        self.count_label.setVisible(full)
+        self.send_button.setVisible(full and not sending)
+        self.cancel_button.setVisible(sending)
+        self.progress.setVisible(sending)
+        self.message_label.setVisible(message)
+        self.footer.setVisible(full or message)
 
     def _open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
@@ -514,27 +527,24 @@ class MainWindow(QMainWindow):
         self.device_label.setToolTip(messages.describe(self._selection))
         self.time_button.setEnabled(connected and not busy and not self._rk_running)
         self.send_button.setEnabled(not reason and not busy)
-        self.send_button.setVisible(self._sent_digest is None)
-        self.cancel_button.setVisible(self._sent_digest is not None)
-        self.progress.setVisible(self._sent_digest is not None)
-        self._refresh_footer()
         count = self.history.count
         self.count_label.setText(f"{count} envoi{'s' if count > 1 else ''} réussi{'s' if count > 1 else ''}")
         self.count_label.setToolTip("Chaque envoi use un peu la mémoire du clavier.")
-        if self._sent_digest is not None:
-            return  # le texte suit la progression
-        self.reason_label.setText(reason)
-        self.reason_label.setVisible(bool(reason))
+        if self._sent_digest is None:  # sinon le texte suit la progression
+            self.reason_label.setText(reason)
+            self.summary_label.setText(self._summary())
+        self._refresh_footer()
+
+    def _summary(self) -> str:
         if self.clip is None:
-            self.summary_label.setText("Votre animation, sur l'écran du S98")
-            return
+            return "Votre animation, sur l'écran du S98"
         n = len(self.clip.images)
         if n == 1:
             text = "1 image fixe."
         else:
             loop = f"{n * self.clip.delay_ms / 1000:.1f}".replace(".", ",")
             text = f"{n} images, boucle de {loop} s."
-        self.summary_label.setText(f"{text} Envoi : environ {messages.duration(estimate_seconds(n))}")
+        return f"{text} Envoi : environ {messages.duration(estimate_seconds(n))}"
 
     def send(self) -> None:
         if self.controller.busy:
@@ -559,7 +569,6 @@ class MainWindow(QMainWindow):
             self._sending_since = time.monotonic()
             self.summary_label.setText("Envoi en cours. Laissez le câble branché.")
             self.reason_label.setText("La molette du clavier ne répond pas pendant l'envoi.")
-            self.reason_label.show()
             self.progress.setRange(0, 0)
             self.cancel_button.setEnabled(True)
             self._say("")
@@ -624,9 +633,10 @@ class MainWindow(QMainWindow):
 
     def _say(self, text: str, tone: str = "") -> None:
         self.message_label.setText(text)
-        self.message_label.setVisible(bool(text))
+        self._lighting_message = self.pages.currentWidget() is self.lighting_panel
         self.message_label.setProperty("tone", tone)
         self.message_label.style().polish(self.message_label)
+        self._refresh_footer()
 
     def _ask(self, title: str, text: str) -> bool:
         box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=self)
@@ -648,6 +658,9 @@ class MainWindow(QMainWindow):
             "Envoi en cours", "Un envoi est en cours. L'annuler proprement, puis fermer RK GifBoard ?"
         ):
             self._closing = True
+            # Avant d'annuler : l'envoi rendra le clavier à un moteur déjà arrêté.
+            self.lighting.close()
+            self.lighting_panel.switch.setEnabled(False)
             self._cancel()
             if not self.controller.busy:  # l'envoi s'est terminé pendant la question
                 self.close()

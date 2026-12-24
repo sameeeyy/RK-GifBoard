@@ -342,7 +342,7 @@ def test_engine_states_never_announce_a_choice(bench, panel):
     for state, reason, on, text in (
         ("on", "", True, ""),
         ("waiting", "rk_running", True, messages.LIGHTING["rk_running"]),
-        ("paused", "", True, "En pause pendant l'envoi à l'écran."),
+        ("paused", "", True, "En pause pendant un envoi au clavier."),
         ("on", "", True, ""),
         ("off", "", False, ""),
     ):

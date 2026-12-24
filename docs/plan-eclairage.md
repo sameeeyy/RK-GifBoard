@@ -190,7 +190,7 @@ def test_close_leaves_no_thread(): ...
 - `LightingState(current: LightSettings, presets: dict[str, LightSettings], restore: bool, tray_explained: bool)`; `LightingStore(path: Path)` with `load() -> LightingState` and `save(state) -> None` (temporary file, then `os.replace`).
 - `KeyboardView(QWidget)` with `show_colors(colors: list[Color])`.
 - `LightingPanel(store: LightingStore, phase: Phase, ask_name, choose_color)` with signals `switched(bool)`, `changed(object)`; methods `settings() -> LightSettings`, `set_state(state: str, reason: str)`, `is_on() -> bool`, `set_on(on: bool)`.
-- `messages.LIGHTING: dict[str, str]`, one French sentence per waiting reason, plus `paused`: « En pause pendant l'envoi à l'écran. »
+- `messages.LIGHTING: dict[str, str]`, one French sentence per waiting reason, plus `paused`: « En pause pendant un envoi au clavier. »
 
 - [ ] **Step 1: Failing tests**
 

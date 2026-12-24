@@ -15,10 +15,10 @@ ON, OFF, PAUSED, RK_RUNNING = ("on", ""), ("off", ""), ("paused", ""), ("waiting
 
 class Bench:
     def __init__(self, qtbot):
-        self.qtbot, self.selection, self.keyboards = qtbot, Selection("ready", S98), []
+        self.qtbot, self.selection, self.keyboards, self.rk = qtbot, Selection("ready", S98), [], lambda: False
         self.make = LatestTransport
         self.states, self.threads = [], set()
-        self.lighting = LightingController(lambda: self.selection, self.open)
+        self.lighting = LightingController(lambda: self.selection, self.open, lambda: self.rk())
         self.lighting.state_changed.connect(self.on_state)
 
     def open(self, device):
@@ -69,6 +69,40 @@ def test_release_then_resume(bench):
     bench.lighting.resume()
     bench.until_state(ON)
     assert len(bench.keyboards) == 2
+
+
+def test_rk_software_opened_during_the_pause_is_seen_before_resuming(bench):
+    bench.lighting.start(WAVES)
+    bench.until_state(ON)
+    assert bench.lighting.release()
+    bench.until_state(PAUSED)
+    bench.rk = lambda: True
+    bench.lighting.resume()
+    bench.qtbot.waitUntil(lambda: bench.states[-1] != PAUSED)
+    assert bench.states[-1] == RK_RUNNING and len(bench.keyboards) == 1
+
+
+def test_resume_checks_the_rk_software_first(bench, monkeypatch):
+    steps = []
+    bench.rk = lambda: steps.append("check") or True
+    monkeypatch.setattr(bench.lighting._engine, "set_rk_running", lambda running: steps.append(running))
+    monkeypatch.setattr(bench.lighting._engine, "resume", lambda: steps.append("resume"))
+    bench.lighting.resume()
+    assert steps == ["check", True, "resume"]
+
+
+def test_failed_rk_check_still_resumes(bench, caplog):
+    def broken():
+        raise RuntimeError("imprévu")
+
+    bench.lighting.start(WAVES)
+    bench.until_state(ON)
+    assert bench.lighting.release()
+    bench.until_state(PAUSED)
+    bench.rk = broken
+    bench.lighting.resume()
+    bench.until_state(ON)
+    assert "logiciel RK" in caplog.text
 
 
 def test_rk_software_makes_it_wait(bench):

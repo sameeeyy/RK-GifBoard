@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication
 from ..history import UploadHistory
 from ..library.store import LibraryStore
 from ..lighting.store import LightingStore
-from ..protocol.discovery import DeviceInfo, Selection, list_devices, select_device
+from ..protocol.discovery import DeviceInfo, Selection, list_devices, rk_software_running, select_device
 from ..protocol.transport import FakeTransport, HidTransport, LatestTransport, accept
 from ..settings import KeyStore, Settings
 from . import style
@@ -62,7 +62,7 @@ def create_window(simulation: bool) -> MainWindow:
     library = LibraryStore(data_folder() / "library")
     if simulation:
         fake = Selection("ready", DeviceInfo(b"simulation", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8))
-        lighting = LightingController(lambda: fake, lambda device: LatestTransport())
+        lighting = LightingController(lambda: fake, lambda device: LatestTransport(), lambda: False)
         controller = UploadController(
             lambda: fake,
             lambda device: FakeTransport(_slow_accept),
@@ -79,7 +79,7 @@ def create_window(simulation: bool) -> MainWindow:
     def find() -> Selection:
         return select_device(list_devices())
 
-    lighting = LightingController(find, HidTransport)
+    lighting = LightingController(find, HidTransport, rk_software_running)
     controller = UploadController(find, HidTransport, free_keyboard=lighting.release, give_back=lighting.resume)
     history = UploadHistory(data_folder() / "history.json")
     return MainWindow(controller, history, settings, library, lighting, LightingStore(data_folder() / "lighting.json"))

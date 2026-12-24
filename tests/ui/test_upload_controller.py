@@ -236,7 +236,10 @@ class OneKeyboard:
     def __init__(self):
         self.lock, self.opened_by, self.history = threading.Lock(), None, []
         self.on_light = lambda: None
-        self.lighting = LightingController(lambda: Selection("ready", S98), lambda device: self.open("light"))
+        self.rk = lambda: False
+        self.lighting = LightingController(
+            lambda: Selection("ready", S98), lambda device: self.open("light"), lambda: self.rk()
+        )
         self.freeing = threading.Event()
         self.controller = UploadController(
             lambda: Selection("ready", S98),
@@ -314,3 +317,22 @@ def test_light_comes_back_after_a_write_that_never_let_go(one_keyboard, qtbot):
     assert signal.args == ["lighting"]
     release.set()
     qtbot.waitUntil(lambda: one_keyboard.history == ["light", "light"])
+
+
+def test_rk_software_is_checked_by_the_worker_before_giving_back(one_keyboard, qtbot):
+    checks = []
+
+    def check():
+        checks.append((threading.current_thread(), one_keyboard.controller.busy, one_keyboard.opened_by))
+        raise RuntimeError("imprévu")
+
+    one_keyboard.lighting.start(LightSettings("waves", ((255, 0, 0),)))
+    qtbot.waitUntil(lambda: one_keyboard.history == ["light"])
+    one_keyboard.rk = check
+    with qtbot.waitSignal(one_keyboard.controller.finished) as signal:
+        assert one_keyboard.controller.start(IMAGES, 1000, S98)
+    # Clavier fermé et envoi encore en cours. L'échec n'empêche ni la fin de l'envoi, ni le retour de l'éclairage.
+    [(thread, busy, opened_by)] = checks
+    assert thread is not threading.main_thread() and busy and opened_by is None
+    assert signal.args == ["done"] and not one_keyboard.controller.busy
+    qtbot.waitUntil(lambda: one_keyboard.history == ["light", "screen", "light"])

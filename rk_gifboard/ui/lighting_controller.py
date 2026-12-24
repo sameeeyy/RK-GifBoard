@@ -1,5 +1,6 @@
 """Lien entre l'interface et le moteur d'éclairage."""
 
+import logging
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -8,6 +9,8 @@ from ..lighting.engine import LightingEngine
 from ..lighting.settings import LightSettings, Phase
 from ..protocol.discovery import DeviceInfo, Selection
 from ..protocol.transport import Transport
+
+log = logging.getLogger(__name__)
 
 
 class LightingController(QObject):
@@ -20,10 +23,12 @@ class LightingController(QObject):
         self,
         device_source: Callable[[], Selection],
         transport_factory: Callable[[DeviceInfo], Transport],
+        rk_software_running: Callable[[], bool],
         parent: QObject | None = None,
     ):
         super().__init__(parent)
         self.phase = Phase()  # partagée avec l'aperçu
+        self._rk_software_running = rk_software_running
         self._state = ("off", "")  # dernière annonce reçue
         # En file d'attente : le moteur ne doit jamais attendre l'interface.
         self._announced.connect(self._on_announced, Qt.ConnectionType.QueuedConnection)
@@ -49,6 +54,11 @@ class LightingController(QObject):
         return self._engine.release()
 
     def resume(self) -> None:
+        # L'interface ne surveille pas le logiciel RK pendant un envoi : il a pu être ouvert entre-temps.
+        try:
+            self._engine.set_rk_running(self._rk_software_running())
+        except Exception:
+            log.exception("recherche du logiciel RK en erreur")
         self._engine.resume()
 
     def close(self) -> None:
