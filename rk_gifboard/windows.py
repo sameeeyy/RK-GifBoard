@@ -1,6 +1,8 @@
-"""Petits appels à Windows : volume actuel, mise en veille, nom réservé et premier plan."""
+"""Petits appels à Windows : volume actuel, mise en veille, nom réservé, premier plan et utilisateur."""
 
 import ctypes
+import getpass
+import hashlib
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -26,6 +28,22 @@ def allow_foreground() -> None:
     """Laisse un autre programme passer devant : Windows ne le permet qu'à celui que l'utilisateur vient de lancer."""
     any_process = wintypes.DWORD(-1)
     ctypes.windll.user32.AllowSetForegroundWindow(any_process)
+
+
+def _user_name() -> str:
+    """Domaine et nom de l'utilisateur, demandés à Windows plutôt qu'aux variables d'environnement."""
+    sam_compatible, size = 2, wintypes.DWORD(1024)
+    name = ctypes.create_unicode_buffer(size.value)
+    ask = ctypes.windll.secur32.GetUserNameExW
+    ask.restype = wintypes.BOOLEAN  # un seul octet : le reste du registre n'a pas de sens
+    if ask(sam_compatible, name, ctypes.byref(size)):
+        return name.value
+    return getpass.getuser()
+
+
+def user_key() -> str:
+    """Texte court et stable, propre à l'utilisateur de Windows, qui ne montre pas son nom."""
+    return hashlib.sha256(_user_name().encode()).hexdigest()[:16]
 
 
 class SingleUse:

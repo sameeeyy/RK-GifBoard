@@ -61,9 +61,9 @@ class LightingController(QObject):
             log.exception("recherche du logiciel RK en erreur")
         self._engine.resume()
 
-    def close(self) -> None:
+    def close(self, timeout_s: float = 2.0) -> None:
         """Éteint et arrête le fil du moteur pour de bon."""
-        self._engine.close()
+        self._engine.close(timeout_s)
 
     def _on_announced(self, state: str, reason: str) -> None:
         self._state = (state, reason)

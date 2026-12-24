@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -10,7 +11,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from rk_gifboard.ui import single_window
 from rk_gifboard.ui.single_window import SingleWindow
-from rk_gifboard.windows import SingleUse
+from rk_gifboard.windows import SingleUse, user_key
 
 
 @pytest.fixture
@@ -98,18 +99,18 @@ def test_file_dropped_on_the_icon_opens_in_the_first_window(qtbot, name, first, 
     ],
 )
 def test_anything_but_an_existing_local_file_is_not_opened(qtbot, name, first, message):
-    assert send_raw(qtbot, name, message) == b"ok\n"
+    assert send_raw(qtbot, first._name, message) == b"ok\n"
     assert first.shown == [""]
 
 
 def test_oversized_message_is_cut_off(qtbot, name, first):
-    assert send_raw(qtbot, name, b"a" * 300_000) == b""
+    assert send_raw(qtbot, first._name, b"a" * 300_000) == b""
     assert first.shown == []
 
 
 def test_silent_connection_is_cut_off(qtbot, name, first, monkeypatch):
     monkeypatch.setattr(single_window, "_ANSWER_S", 0.05)
-    assert send_raw(qtbot, name, b"sans fin de ligne") == b""
+    assert send_raw(qtbot, first._name, b"sans fin de ligne") == b""
     assert first.shown == []
     monkeypatch.undo()
     assert claim_elsewhere(qtbot, name) is False
@@ -130,10 +131,10 @@ def test_stale_server_name_is_recovered(qtbot, name):
 @pytest.mark.parametrize("listening", [False, True])
 def test_a_first_window_that_never_answers_does_not_block_the_launch(qtbot, name, monkeypatch, listening):
     monkeypatch.setattr(single_window, "_ANSWER_S", 0.2)
-    lock, server = SingleUse(f"{name} (fenêtre)"), QLocalServer()
+    window, server = SingleWindow(name), QLocalServer()
+    lock = SingleUse(f"{window._name} (fenêtre)")
     if listening:
-        assert server.listen(name)
-    window = SingleWindow(name)
+        assert server.listen(window._name)
     # Même fil que le serveur : il ne peut pas répondre.
     assert window.claim(None)
     window.close()
@@ -162,61 +163,192 @@ def test_launch_takes_over_from_a_window_that_is_closing(qtbot, name, first):
 def test_closing_leaves_no_server(qtbot, name, first):
     first.close()
     socket = QLocalSocket()
-    socket.connectToServer(name)
+    socket.connectToServer(first._name)
     assert not socket.waitForConnected(200)
-    SingleUse(f"{name} (fenêtre)").release()
+    SingleUse(f"{first._name} (fenêtre)").release()
 
 
+def test_a_message_waiting_when_closing_starts_is_not_accepted(qtbot, first, tmp_path):
+    file = tmp_path / "a.gif"
+    file.write_bytes(b"x")
+    socket = QLocalSocket()
+    socket.connectToServer(first._name)
+    assert socket.waitForConnected(2000)
+    qtbot.waitUntil(lambda: first._server.findChildren(QLocalSocket) != [])
+    first.stop_answering()
+    socket.write(f"{file}\n".encode())
+    qtbot.waitUntil(lambda: socket.state() == QLocalSocket.LocalSocketState.UnconnectedState)
+    assert bytes(socket.readAll()) == b"" and first.shown == []
+
+
+def test_each_windows_user_has_their_own_window(name, monkeypatch):
+    monkeypatch.setattr(single_window, "_ANSWER_S", 0.05)
+    windows = []
+    for user in ("aaaa", "bbbb"):
+        monkeypatch.setattr(single_window, "user_key", lambda user=user: user)
+        windows.append(SingleWindow(name))
+        assert windows[-1].claim(None)
+        assert windows[-1]._lock and windows[-1]._server.isListening()
+    assert windows[0]._name != windows[1]._name
+    for window in windows:
+        window.close()
+
+
+def test_user_key_is_stable_and_hides_the_name():
+    key = user_key()
+    assert key == user_key() and re.fullmatch("[0-9a-f]{16}", key)
+    assert os.environ["USERNAME"].lower() not in key
+
+
+def test_two_users_have_different_keys(monkeypatch):
+    keys = set()
+    for name in ("PC\\anne", "PC\\zoé", "DOMAINE\\anne"):
+        monkeypatch.setattr("rk_gifboard.windows._user_name", lambda name=name: name)
+        keys.add(user_key())
+    assert len(keys) == 3
+
+
+# --- Démarrage complet, dans de vrais programmes ---
+
+# Chaque test fournit `prepare`, appelée avant que la fenêtre soit reliée au reste.
 _PROGRAM = """
 import sys, threading
-from rk_gifboard.ui import app
+from PySide6.QtCore import QTimer
+from rk_gifboard.ui import app, single_window
 
-name, role = sys.argv[1], sys.argv[2]
-file = sys.argv[3] if len(sys.argv) > 3 else None
+name = sys.argv[1]
 create, single = app.create_window, app.SingleWindow
 app.SingleWindow = lambda real_name: single(name)
 
+def say(*words):
+    print(*words, flush=True)
+
+def prepare(window):
+    say("ouverte")
+
+{scenario}
+
 def watched(simulation, tray):
-    assert role == "first", "le second lancement a ouvert une fenêtre"
     window = create(simulation, tray)
-    opened, load = window.open_again, window.open_file
-    window.open_file = lambda path: print("fichier", path.name, flush=True)
-    window.open_again = lambda file="": (opened(file), print("montrée", window.isVisible(), flush=True), window.quit())
-    app.QTimer.singleShot(0, lambda: print("prête", flush=True))
-    window.lighting_panel.set_on(True)
+    window.open_file = lambda path: say("fichier", path.name)
+    prepare(window)
     return window
 
-from PySide6.QtCore import QTimer
-app.QTimer = QTimer
 app.create_window = watched
-code = app.main(simulation=True, file=file)
-print("fils", [t.name for t in threading.enumerate() if t.name in ("eclairage", "envoi")], flush=True)
+code = app.main(simulation=True, file=sys.argv[2] if len(sys.argv) > 2 else None)
+say("fils", [t.name for t in threading.enumerate() if t.name in ("eclairage", "envoi")])
 sys.exit(code)
 """
 
+_SHOW_THEN_QUIT = """
+def prepare(window):
+    opened = window.open_again
+    window.open_again = lambda file="": (opened(file), say("montrée", window.isVisible()), window.quit())
+    window.lighting_panel.set_on(True)
+    QTimer.singleShot(0, lambda: say("prête"))
+"""
 
-def test_two_real_launches(name, tmp_path):
-    """Le démarrage complet : le second confie son fichier et sort, puis « Quitter » ne laisse rien."""
+
+@pytest.fixture
+def launch(name, tmp_path):
+    programs = []
+
+    def launch(folder, scenario, *arguments):
+        local = tmp_path / folder
+        local.mkdir()
+        environment = os.environ | {"LOCALAPPDATA": str(local), "PYTHONIOENCODING": "utf-8"}
+        programs.append(
+            subprocess.Popen(  # noqa: S603
+                [sys.executable, "-c", _PROGRAM.replace("{scenario}", scenario), name, *arguments],
+                cwd=ROOT,
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                encoding="utf-8",
+            )
+        )
+        return programs[-1]
+
+    yield launch
+    for program in programs:
+        program.kill()
+        program.communicate()
+
+
+def test_two_real_launches(launch, tmp_path):
+    """Le second confie son fichier et sort, puis « Quitter » ne laisse rien."""
     file = tmp_path / "a.gif"
     file.write_bytes(b"x")
-    command = [sys.executable, "-c", _PROGRAM, name]
+    first = launch("un", _SHOW_THEN_QUIT)
+    assert first.stdout.readline().strip() == "prête"
+    second = launch("deux", "", str(file))
+    assert second.wait(60) == 0
+    assert "ouverte" not in second.stdout.read()
+    assert list((tmp_path / "deux").iterdir()) == []  # ni réglage ni journal
+    assert first.wait(60) == 0
+    assert first.stdout.read().splitlines() == ["fichier a.gif", "montrée True", "fils []"]
 
-    def launch(folder, *arguments):
-        folder.mkdir()
-        environment = os.environ | {"LOCALAPPDATA": str(folder), "PYTHONIOENCODING": "utf-8"}
-        return subprocess.Popen(  # noqa: S603
-            [*command, *arguments], cwd=ROOT, env=environment, stdout=subprocess.PIPE, encoding="utf-8"
-        )
 
-    first = launch(tmp_path / "un", "first")
-    try:
-        assert first.stdout.readline().strip() == "prête"
-        second = launch(tmp_path / "deux", "second", str(file))
-        assert second.wait(60) == 0
-        assert list((tmp_path / "deux").iterdir()) == []  # aucun réglage lu ou créé
-        assert first.wait(60) == 0
-        assert first.stdout.read().split("\n")[:3] == ["fichier a.gif", "montrée True", "fils []"]
-    finally:
-        first.kill()
-        first.wait()
-        first.stdout.close()
+_CLOSING = """
+def prepare(window):
+    # Un envoi dont l'annulation ne finit que sur ordre du test.
+    window.controller._launch(lambda: sys.stdin.readline() and "cancelled")
+    window._confirm = lambda title, text: True
+    QTimer.singleShot(0, lambda: (window.quit(), say("annulation")))
+"""
+_REFUSED = """
+ask = single_window._ask
+
+def told(*arguments):
+    accepted = ask(*arguments)
+    say("accepté" if accepted else "refusé")
+    return accepted
+
+single_window._ask = told
+single_window._ANSWER_S = 30
+"""
+
+
+def test_file_handed_over_while_closing_opens_in_the_second_launch(launch, tmp_path):
+    file = tmp_path / "a.gif"
+    file.write_bytes(b"x")
+    first = launch("un", _CLOSING)
+    assert first.stdout.readline().strip() == "annulation"
+    quits = "\ndef prepare(window):\n    QTimer.singleShot(0, window.quit)\n"
+    second = launch("deux", _REFUSED + quits, str(file))
+    assert second.stdout.readline().strip() == "refusé"
+    first.stdin.write("fin\n")
+    first.stdin.flush()
+    assert first.wait(60) == 0 and second.wait(60) == 0
+    lines = second.stdout.read().splitlines()
+    assert "accepté" not in lines and "fichier a.gif" in lines
+    assert "fichier" not in first.stdout.read()
+
+
+_SHUTDOWN = """
+def prepare(window):
+    def shut_down():
+        app.QApplication.instance().commitDataRequest.emit(None)
+        say("arrêtée", window._ended)
+        window.quit()
+
+    window.lighting_panel.set_on(True)
+    QTimer.singleShot(0, shut_down)
+"""
+
+
+def test_windows_shutdown_signal_reaches_the_window(launch):
+    program = launch("un", _SHUTDOWN)
+    assert program.wait(60) == 0
+    assert program.stdout.read().splitlines() == ["arrêtée True", "fils []"]
+
+
+def test_warnings_from_before_the_log_are_kept(launch, name, tmp_path):
+    lock = SingleUse(f"{SingleWindow(name)._name} (fenêtre)")
+    quits = "single_window._ANSWER_S = 0.1\ndef prepare(window):\n    QTimer.singleShot(0, window.quit)\n"
+    program = launch("un", quits)
+    assert program.wait(60) == 0
+    lock.release()
+    journal = (tmp_path / "un" / "RK GifBoard" / "journal.txt").read_text(encoding="utf-8")
+    assert journal.count("ne répond pas") == 1
+    assert os.environ["USERNAME"] not in journal and user_key() not in journal

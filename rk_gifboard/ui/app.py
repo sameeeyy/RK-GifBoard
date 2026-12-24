@@ -5,7 +5,7 @@ import os
 import shutil
 import sys
 import time
-from logging.handlers import RotatingFileHandler
+from logging.handlers import MemoryHandler, RotatingFileHandler
 from pathlib import Path
 
 from PySide6.QtCore import QLibraryInfo, Qt, QTranslator
@@ -88,25 +88,31 @@ def create_window(simulation: bool, tray: Tray | None = None) -> MainWindow:
     return MainWindow(controller, history, settings, library, lighting, lighting_store, tray=tray)
 
 
-def _start_log() -> None:
-    """Le programme Windows n'a pas de console : les erreurs vont dans un petit fichier."""
+def _start_log(early: MemoryHandler) -> None:
+    """Le programme Windows n'a pas de console : les erreurs vont dans un petit fichier, celles d'avant comprises."""
     folder = data_folder()
     folder.mkdir(parents=True, exist_ok=True)
     handler = RotatingFileHandler(folder / "journal.txt", maxBytes=200_000, backupCount=1, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s : %(message)s"))
+    logging.getLogger().removeHandler(early)  # sinon basicConfig ne fait rien
     logging.basicConfig(level=logging.WARNING, handlers=[handler])
+    early.setTarget(handler)
+    early.close()
     sys.excepthook = lambda *error: logging.critical("Erreur imprévue", exc_info=error)
 
 
 def main(simulation: bool = False, file: str | None = None) -> int:
     app = QApplication(sys.argv[:1])
     app.setApplicationName("RK GifBoard")
+    # Gardés en mémoire jusqu'à savoir si ce lancement a droit au journal.
+    early = MemoryHandler(capacity=100, flushLevel=logging.CRITICAL + 1)
+    logging.getLogger().addHandler(early)
     # Avant tout le reste : un second lancement ne touche ni aux réglages ni au clavier.
     single = SingleWindow("RK GifBoard simulation" if simulation else "RK GifBoard")
     if not single.claim(file):
         return 0
     adopt_old_data()
-    _start_log()
+    _start_log(early)
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
     app.setStyleSheet(style.SHEET)
@@ -117,6 +123,7 @@ def main(simulation: bool = False, file: str | None = None) -> int:
     window = create_window(simulation, Tray(app.windowIcon(), app))
     # Cachée, la fenêtre laisse le programme ouvert. Seule une vraie fermeture le quitte.
     app.setQuitOnLastWindowClosed(False)
+    window.closing.connect(single.stop_answering)
     window.closed.connect(single.close)
     # Après closeEvent : quit() demande lui aussi à la fenêtre de se fermer.
     window.closed.connect(app.quit, Qt.ConnectionType.QueuedConnection)

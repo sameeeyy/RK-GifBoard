@@ -48,6 +48,20 @@ def test_available_only_with_a_notification_area_and_a_shown_icon(tray, monkeypa
     assert not tray.available()
 
 
+@pytest.mark.parametrize("failed", [False, True])
+def test_upload_result_has_a_warning_icon_only_for_a_failure(tray, monkeypatch, failed):
+    shown = []
+    monkeypatch.setattr(QSystemTrayIcon, "showMessage", lambda self, title, text, icon: shown.append((text, icon)))
+    tray.report("Résultat", failed)
+    text, icon = shown[0]
+    assert text == "Résultat" and (icon == QSystemTrayIcon.MessageIcon.Warning) == failed
+
+
+def test_clicking_a_bubble_opens_the_window(tray, qtbot):
+    with qtbot.waitSignal(tray.open_wanted):
+        tray._icon.messageClicked.emit()
+
+
 def test_explanation_says_it_continues_and_where_the_icon_is(tray, monkeypatch):
     shown = []
     monkeypatch.setattr(QSystemTrayIcon, "showMessage", lambda self, title, text, icon: shown.append((title, text)))

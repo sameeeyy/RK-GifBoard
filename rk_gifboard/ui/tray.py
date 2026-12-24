@@ -42,6 +42,12 @@ class Tray(QObject):
             self._icon.icon(),
         )
 
+    def report(self, text: str, failed: bool) -> None:
+        """Résultat d'un envoi, quand la fenêtre n'est pas là pour le montrer."""
+        self._icon.showMessage(
+            "Envoi au clavier", text, QSystemTrayIcon.MessageIcon.Warning if failed else self._icon.icon()
+        )
+
     def remove(self) -> None:
         self._icon.hide()
 

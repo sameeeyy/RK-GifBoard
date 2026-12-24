@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-from ..windows import SingleUse, allow_foreground
+from ..windows import SingleUse, allow_foreground, user_key
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ class SingleWindow(QObject):
 
     def __init__(self, name: str, parent: QObject | None = None):
         super().__init__(parent)
-        self._name = name
+        self._name = f"{name} {user_key()}"  # deux utilisateurs connectés ont chacun leur fenêtre
         self._lock: SingleUse | None = None
         self._server: QLocalServer | None = None
 
@@ -44,9 +44,13 @@ class SingleWindow(QObject):
         self._listen()
         return True
 
-    def close(self) -> None:
+    def stop_answering(self) -> None:
+        """La fenêtre va se fermer : le prochain lancement attend son tour au lieu de lui confier un fichier perdu."""
         if self._server:
             self._server.close()
+
+    def close(self) -> None:
+        self.stop_answering()
         if self._lock:
             self._lock.release()
             self._lock = None
@@ -76,6 +80,9 @@ class SingleWindow(QObject):
             self._read(socket)  # le message est peut-être déjà là
 
     def _read(self, socket: QLocalSocket) -> None:
+        if not self._server.isListening():
+            socket.abort()  # connecté juste avant `stop_answering`
+            return
         if not socket.canReadLine():
             if socket.bytesAvailable() >= _LIMIT:
                 socket.abort()

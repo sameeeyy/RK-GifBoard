@@ -125,7 +125,7 @@ class LightingEngine:
             self._retry_at = -math.inf
             self._changed.notify_all()
 
-    def close(self) -> None:
+    def close(self, timeout_s: float = _STOP_S) -> None:
         """Arrête le fil pour de bon."""
         with self._changed:
             self._closing = True
@@ -133,7 +133,7 @@ class LightingEngine:
             self._changed.notify_all()
             thread = self._thread
         if thread is not None:
-            thread.join(_STOP_S)
+            thread.join(timeout_s)
             if thread.is_alive():
                 log.warning("écriture bloquée : le fil de l'éclairage finira après elle")
 

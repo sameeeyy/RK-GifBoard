@@ -42,6 +42,7 @@ class FakeTray(QObject):
     def __init__(self, usable=True):
         super().__init__()
         self.usable, self.on, self.explained, self.removed = usable, False, 0, False
+        self.reports = []
 
     def available(self):
         return self.usable and not self.removed
@@ -51,6 +52,9 @@ class FakeTray(QObject):
 
     def explain(self):
         self.explained += 1
+
+    def report(self, text, failed):
+        self.reports.append((text, failed))
 
     def remove(self):
         self.removed = True
@@ -767,8 +771,8 @@ def test_close_hides_while_the_light_waits(tray_bench, reason):
     assert bench.window._device_timer.isActive()
     bench.rk, bench.selection = False, Selection("ready", S98)
     bench.window.refresh_device()
-    if reason == "rk":
-        bench.qtbot.waitUntil(lambda: bench.lit)
+    bench.qtbot.waitUntil(lambda: bench.lit)
+    assert not bench.window.isVisible()
 
 
 def test_close_quits_when_the_light_is_off(tray_bench):
@@ -838,6 +842,58 @@ def test_upload_goes_on_while_hidden(tray_bench):
     assert signal.args == ["done"] and bench.history.count == 1
     bench.qtbot.waitUntil(lambda: bench.lit)
     assert not bench.window.isVisible() and bench.closed == 0
+
+
+def finish_upload(bench, ending):
+    """Un envoi mené jusqu'à sa fin. La fenêtre est déjà dans l'état voulu."""
+    reached, release = threading.Event(), threading.Event()
+
+    def script(i, report):
+        if i == 20:
+            reached.set()
+            release.wait(5)
+        return (reject if ending == "rejected" and i >= 20 else accept)(i, report)
+
+    bench.transport = FakeTransport(script)
+    bench.window.send()
+    assert reached.wait(5)
+    if ending == "cancelled":
+        bench.window._cancel()
+    release.set()
+    bench.qtbot.waitUntil(lambda: bench.window._sent_digest is None)
+
+
+@pytest.mark.parametrize("state", ["hidden", "minimized", "visible"])
+@pytest.mark.parametrize("ending", ["done", "rejected", "cancelled"])
+def test_upload_result_is_told_by_the_icon_only_without_the_window(tray_bench, state, ending):
+    bench = tray_bench
+    bench.load()
+    if state == "hidden":
+        bench.turn_on()
+        bench.window.close()
+    elif state == "minimized":
+        bench.window.showMinimized()
+    finish_upload(bench, ending)
+    text = bench.window.message_label.text()
+    assert text and bench.tray.reports == ([] if state == "visible" else [(text, ending == "rejected")])
+
+
+@pytest.mark.parametrize("freed", [True, False])
+def test_time_update_is_never_told_by_the_icon(tray_bench, freed):
+    window = tray_bench.window
+    window.controller._free_keyboard = lambda: freed
+    window.showMinimized()
+    window._set_time()
+    tray_bench.qtbot.waitUntil(lambda: window.message_label.text() != "")
+    assert tray_bench.tray.reports == []
+
+
+@pytest.mark.parametrize("ending", ["done", "rejected"])
+def test_hidden_result_without_an_icon_changes_nothing(bench, ending):
+    bench.load()
+    bench.window.showMinimized()
+    finish_upload(bench, ending)
+    assert bench.window.message_label.text()
 
 
 @pytest.mark.parametrize("hidden", [False, True])
@@ -941,6 +997,66 @@ def test_windows_shutdown_does_not_wait_for_a_stuck_upload(tray_bench, monkeypat
     with bench.qtbot.waitSignal(bench.window.controller.finished) as signal:
         release.set()
     assert signal.args == ["cancelled"] and bench.gone()
+
+
+def test_windows_shutdown_shares_one_deadline(tray_bench, monkeypatch):
+    """Lumière et envoi bloqués ensemble : l'envoi est annulé d'abord, et les attentes ne s'ajoutent pas."""
+    monkeypatch.setattr("rk_gifboard.ui.main_window._SESSION_END_S", 0.2)
+    window, steps, waits = tray_bench.window, [], []
+    now = [100.0]
+    monkeypatch.setattr("rk_gifboard.ui.main_window.time.monotonic", lambda: now[0])
+
+    def blocked(name):
+        def wait(timeout_s=0.0):
+            steps.append(name)
+            waits.append(timeout_s)
+            now[0] += timeout_s
+            return False
+
+        return wait
+
+    monkeypatch.setattr(window.controller, "cancel", lambda: steps.append("cancel"))
+    monkeypatch.setattr(window.controller, "wait", blocked("upload"))
+    monkeypatch.setattr(window.lighting, "close", blocked("light"))
+    window.end_session()
+    assert steps[:3] == ["cancel", "light", "upload"]
+    assert sum(waits) == pytest.approx(0.2)
+    assert tray_bench.closed == 1 and not window.isVisible()
+
+
+def test_light_never_comes_back_after_a_shutdown_during_an_upload(tray_bench, monkeypatch):
+    bench = tray_bench
+    monkeypatch.setattr("rk_gifboard.lighting.engine._RESUME_S", 0)
+    bench.turn_on()
+    release = upload_at(bench)
+    cancel = bench.window.controller.cancel
+    bench.window.controller.cancel = lambda: (cancel(), release.set())
+    bench.window.end_session()
+    assert bench.gone() and all(light.closed for light in bench.lights)
+
+
+@pytest.mark.parametrize("way", ["quit", "session"])
+def test_closing_is_announced_before_waiting_for_the_upload(tray_bench, monkeypatch, way):
+    bench, busy = tray_bench, []
+    monkeypatch.setattr("rk_gifboard.ui.main_window._SESSION_END_S", 0.05)
+    release = upload_at(bench)
+    bench.window.closing.connect(lambda: busy.append(bench.window.controller.busy))
+    getattr(bench.window, "quit" if way == "quit" else "end_session")()
+    assert busy == [True]
+    release.set()
+    bench.qtbot.waitUntil(bench.gone)
+    assert busy == [True]
+
+
+def test_refused_closing_is_not_announced(tray_bench):
+    bench, announced = tray_bench, []
+    bench.window.closing.connect(lambda: announced.append(1))
+    release = upload_at(bench)
+    bench.answer = False
+    bench.window.close()
+    assert announced == []
+    release.set()
+    bench.qtbot.waitUntil(lambda: bench.history.count == 1)
 
 
 def test_windows_shutdown_while_the_question_is_shown(tray_bench):

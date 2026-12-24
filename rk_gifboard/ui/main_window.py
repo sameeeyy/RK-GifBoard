@@ -94,6 +94,7 @@ def thumbnails(animation: Animation) -> list[Image.Image]:
 
 
 class MainWindow(QMainWindow):
+    closing = Signal()  # fermeture décidée : plus aucun fichier ne sera ouvert
     closed = Signal()  # fermée pour de bon, et non cachée
 
     def __init__(
@@ -623,11 +624,19 @@ class MainWindow(QMainWindow):
             except OSError:
                 log.warning("Compteur d'envois non enregistré", exc_info=True)
         self._say(_DONE[result], "good" if result != "cancelled" else "")
+        self._tell_without_window(_DONE[result], failed=False)
         self._after_send()
 
     def _on_failed(self, reason: str) -> None:
         self._say(messages.FAILURES[reason], "bad")
+        self._tell_without_window(messages.FAILURES[reason], failed=True)
         self._after_send()
+
+    def _tell_without_window(self, text: str, failed: bool) -> None:
+        """Le résultat d'un envoi, jamais celui d'une mise à l'heure, va à l'icône si la fenêtre ne se voit pas."""
+        unseen = self.isMinimized() or not self.isVisible()
+        if self.tray and unseen and self._sent_digest is not None and not self._closing:
+            self.tray.report(text, failed)
 
     def _after_send(self) -> None:
         self._sent_digest = None
@@ -701,13 +710,19 @@ class MainWindow(QMainWindow):
         self._quitting = False
 
     def end_session(self) -> None:
-        """Windows s'arrête : ni question, ni attente de plus de 2 secondes environ."""
-        self._closing = True
-        self.lighting.close()
+        """Windows s'arrête : ni question, ni attente de plus de 2 secondes environ, éclairage et envoi compris."""
+        deadline = time.monotonic() + _SESSION_END_S
+
+        def left() -> float:
+            return max(0.0, deadline - time.monotonic())
+
+        self._decide_closing()
         self.controller.cancel()
-        if not self.controller.wait(_SESSION_END_S):
+        # Aussitôt après : le moteur ne se rallume pas dans la seconde où l'envoi lui rend le clavier.
+        self.lighting.close(left())
+        if not self.controller.wait(left()):
             log.warning("Arrêt de Windows avant la fin de l'annulation de l'envoi")
-        self._finish()
+        self._finish(left())
         self.close()  # sans effet si la question est affichée : closeEvent acceptera en revenant
 
     def closeEvent(self, event):
@@ -742,20 +757,26 @@ class MainWindow(QMainWindow):
             return True
         if not agreed:
             return False
-        self._closing = True
+        self._decide_closing()
         # Avant d'annuler : l'envoi rendra le clavier à un moteur déjà arrêté.
         self.lighting.close()
         self.lighting_panel.switch.setEnabled(False)
         self._cancel()
         return not self.controller.busy  # il a pu se terminer pendant la question
 
-    def _finish(self) -> None:
+    def _decide_closing(self) -> None:
+        if not self._closing:
+            self._closing = True
+            self.closing.emit()
+
+    def _finish(self, light_s: float = 2.0) -> None:
         """Ne laisse ni fil du moteur, ni icône."""
         if self._ended:
             return
-        self._ended = self._closing = True
+        self._decide_closing()
+        self._ended = True
         self.gif_panel.stop()
-        self.lighting.close()
+        self.lighting.close(light_s)
         self.lighting_panel.save_pending()
         if self.tray:
             self.tray.remove()
