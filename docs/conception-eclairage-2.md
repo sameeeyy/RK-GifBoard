@@ -1,0 +1,131 @@
+# Éclairage RVB du RK S98 : conception de la version 1.2
+
+Statut : les trois ajouts et leur ordre ont été validés par l'utilisateur le 2026-12-24, ainsi que le sans-fil si l'essai
+réussissait. Il a réussi le même jour.
+Plan : [plan-eclairage-2.md](plan-eclairage-2.md).
+Complète [conception-eclairage.md](conception-eclairage.md), dont toutes les règles restent valables.
+
+## But
+
+Choisir ses couleurs facilement, colorier le clavier touche par touche, voir une onde partir de chaque touche frappée, et
+garder tout cela sans câble.
+
+## Hors périmètre
+
+- Musique : prévue après le réactif.
+- Enregistrer un éclairage dans le clavier (commandes `04`, `06`, `0A`) : proposé, pas demandé.
+- Bluetooth : le logiciel RK contient un chemin pour des claviers Bluetooth (`PID FA07`, mêmes paquets que le récepteur).
+  Rien ne montre encore que le S98 s'en sert : à étudier à part.
+- Envoi de GIF sans fil : l'écran demande toujours le câble.
+
+Ce qui serait un échec : une frappe ralentie ou enregistrée, une batterie vidée par un clavier oublié allumé, ou un
+préréglage de la version 1.1 perdu.
+
+## 1. Sélecteur de couleurs
+
+- Intégré à la page, toujours visible. Il remplace la boîte de dialogue de Windows.
+- Carré de nuances (saturation et clarté), barre de teinte, code couleur modifiable (`#RRVVBB`).
+- Une pastille de l'effet est choisie ; le sélecteur la modifie en direct, sur l'aperçu et sur le clavier.
+- « + » ajoute une pastille et la choisit.
+- Palettes toutes prêtes : un clic remplace les couleurs de l'effet.
+- Dix couleurs récentes, gardées entre deux lancements. Une couleur y entre quand on lâche la souris, pas pendant le
+  glissement.
+- Utilisable au clavier : flèches dans le carré et la barre.
+
+## 2. Mes touches
+
+- Nouveau choix à côté des ambiances. Le dessin est fixe : vitesse, direction et couleurs de l'effet ne servent pas.
+- Un clic ou un glissé sur le clavier dessiné donne la couleur du sélecteur aux touches survolées.
+- Gomme : éteint les touches. Annuler (aussi Ctrl+Z) : défait un geste entier, 50 au plus.
+- Zones en un clic : tout, lettres, ZQSD, chiffres, rangée F, flèches, pavé numérique.
+- Le dessin est gardé entre deux lancements et enregistrable comme préréglage.
+
+## 3. Réactif
+
+- Une onde part de chaque touche frappée et s'éteint en s'éloignant. Couleurs (une par frappe, à tour de rôle), vitesse
+  et taille réglables.
+- Fond au choix : noir, mes touches, ou une des six ambiances avec ses propres couleurs.
+- Cliquer sur une touche dessinée lance une onde : on peut essayer sans allumer.
+- Une touche maintenue ne lance qu'une onde.
+
+### Vie privée
+
+- L'écoute n'est active que pendant que l'effet réactif anime réellement le clavier. Elle s'arrête en attente, en pause,
+  éteint, ou avec un autre effet.
+- Seules les frappes du clavier RK (identifiant USB `258A`) sont prises en compte.
+- L'écoute transmet uniquement une position sur le clavier. Rien n'est écrit sur le disque, dans le journal ou envoyé sur
+  le réseau, et une position est oubliée dès que son onde est éteinte.
+- Lecture par « Raw Input » : Windows envoie une copie des événements. Le programme n'est jamais sur le chemin de la
+  frappe, contrairement à un crochet clavier, et ne peut ni la ralentir ni la bloquer.
+
+## 4. Sans fil
+
+**Essai réel du 2026-12-24**, lancé par l'utilisateur, câble débranché, récepteur `258A:0150`. Identité lue :
+`6, 0, 0, 0, 0, 121`, soit `Psd` lu en hexadécimal (`79`). Réponse de l'utilisateur : « tout est bon ».
+
+| Scène | Paquets par image | Images/s |
+|---|---|---|
+| Tout le clavier, une couleur | 8 | 8,1 |
+| Tout le clavier, 6 couleurs | 9 | 7,2 |
+| 12 touches, 2 couleurs | 2 | 24,7 |
+| 3 touches | 1 | 24,7 |
+
+- Le câble est toujours préféré. Sans câble, l'éclairage passe seul par le récepteur, et revient au câble dès qu'il est
+  branché.
+- Avant toute couleur, le programme vérifie que le clavier répond et que c'est un S98.
+- 6 couleurs au plus par image animée, 25 pour un dessin fixe (limite de 200 octets). Les touches presque noires sont
+  éteintes, ce qui allège l'envoi.
+- Une image inchangée n'est renvoyée que toutes les 0,5 s, pour ménager la batterie.
+- Après 5 minutes sans toucher au PC, l'éclairage sans fil s'arrête et reprend à la première action. Windows ne donne
+  pour cela qu'une durée, jamais les touches.
+- La page dit quand l'éclairage passe par le sans-fil.
+- Le garde-fou n'accepte que trois commandes vers le récepteur : `88` (couleurs en direct), `05` et `07` (lecture).
+  La lecture `4A` s'y ajoute avec la batterie.
+- `07` répond 1 quand le clavier est en ligne, 0 quand il est éteint ou en veille.
+
+## 5. Batterie
+
+Demandé par l'utilisateur le 2026-12-24 : lire la batterie sans fil et prévenir dans Windows à 15 %.
+
+Trouvé par analyse statique de `DeviceDriver.exe` 1.0.6.8, **pas encore essayé** :
+
+| Moyen | Format |
+|---|---|
+| Demande au récepteur | commande `4A`, cinquième octet `00` ; réponse de 2 octets : niveau de 0 à 100, puis état |
+| Annonce spontanée du clavier | rapport `13 0A`, données `05`, niveau, état ; données `02 00` quand le clavier passe hors ligne |
+| Demande par câble | commande `87`, réponse de 2 octets (non prévue ici) |
+
+État : `10` en charge ; un second cas, quatre bits de poids faible à 1, est sans doute « chargée ».
+
+Le logiciel RK n'affiche la batterie que si `KB.ini` contient `ShowPower`. Aucun modèle installé ne l'a, S98 compris : le
+clavier peut donc ne pas répondre. L'essai `test_batterie.py`, en lecture seule, doit le dire avant de construire.
+
+Si le clavier répond :
+
+- Niveau affiché en haut de la fenêtre et dans l'info-bulle de l'icône, sans fil seulement.
+- Notification Windows à 15 % ou moins, une seule fois. Elle est réarmée quand la batterie repasse au-dessus de 20 % ou
+  se met en charge.
+- Lecture toutes les 5 minutes et à chaque annonce du clavier, éclairage allumé ou non.
+- L'alerte ne marche que pendant que RK GifBoard tourne. Rester près de l'horloge pour elle est un choix à faire valider.
+
+## Approches
+
+**Lire les touches.** Raw Input (retenu) ; crochet clavier, qui se place sur le chemin de chaque frappe ; lecture HID
+directe, que Windows interdit pour un clavier.
+
+**Ranger un dessin.** Dans les réglages de l'effet (retenu) : un préréglage se suffit à lui-même. Dans un fichier à part :
+un préréglage pourrait perdre son dessin.
+
+**Parler au récepteur.** Une sortie par type de liaison, derrière la même interface (retenu). Le moteur garde son rythme
+et ses états et ne connaît pas les paquets.
+
+## Compatibilité
+
+`lighting.json` de la version 1.1 se charge sans perte. Les champs absents prennent leur valeur d'origine.
+
+## Tests
+
+- Aucun test n'utilise le vrai clavier ni n'écoute les vraies frappes.
+- Paquets sans fil comparés à ceux de l'essai réussi.
+- Clignotement : la limite de 3 fois par seconde sur tout le clavier tient aussi avec une frappe très rapide.
+- Rien de la frappe dans le journal, même en cas d'erreur.
