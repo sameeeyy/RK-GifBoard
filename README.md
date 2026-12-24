@@ -2,21 +2,21 @@
 
 [![CI](https://github.com/sameeeyy/RK-GifBoard/actions/workflows/ci.yml/badge.svg)](https://github.com/sameeeyy/RK-GifBoard/actions/workflows/ci.yml)
 
-Create images and animations for the screen of the **Royal Kludge RK S98** keyboard, and animate the lights under its keys (French version, connected by USB).
+Créez des images et des animations pour l'écran du clavier **Royal Kludge RK S98** (version française), et animez les lumières sous ses touches.
 
-RK GifBoard replaces the screen part of the RK software and adds its own light animations. Keys, macros and the lighting settings saved in the keyboard stay in the RK software.
+RK GifBoard remplace la partie écran du logiciel RK et ajoute ses propres animations lumineuses. Les touches, les macros et les réglages d'éclairage enregistrés dans le clavier restent dans le logiciel RK.
 
-This is an independent project, not affiliated with Royal Kludge. The application's interface is in French.
+C'est un projet indépendant, sans lien avec Royal Kludge.
 
-## Install
+## Installer
 
-On 64-bit Windows, download the ZIP file from the [latest release](https://github.com/sameeeyy/RK-GifBoard/releases/latest), extract it, and open `RK GifBoard.exe`. Python is not needed. Keep the whole `RK GifBoard` folder together.
+Sous Windows 64 bits, téléchargez le fichier ZIP de la [dernière version](https://github.com/sameeeyy/RK-GifBoard/releases/latest), décompressez-le et ouvrez `RK GifBoard.exe`. Python n'est pas nécessaire. Gardez tout le dossier `RK GifBoard` ensemble.
 
-The program is not signed, so Windows may show a warning the first time you open it.
+Le programme n'est pas signé : Windows peut afficher un avertissement à la première ouverture.
 
-### From source
+### Depuis le code source
 
-You need Windows, [Python 3.13](https://www.python.org/downloads/) or later, and Git.
+Il faut Windows, [Python 3.13](https://www.python.org/downloads/) ou plus récent, et Git.
 
 ```powershell
 git clone https://github.com/sameeeyy/RK-GifBoard.git
@@ -26,97 +26,137 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m rk_gifboard
 ```
 
-To build the Windows program yourself:
+Pour fabriquer vous-même le programme Windows :
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
-This creates `dist\RK GifBoard\RK GifBoard.exe`. The program needs the whole `RK GifBoard` folder: if you move it, move the entire folder. `packaging\make_release.py` then gathers the licenses and creates the ZIP file.
+Cela crée `dist\RK GifBoard\RK GifBoard.exe`. Le programme a besoin de tout le dossier `RK GifBoard` : pour le déplacer, déplacez le dossier entier. `packaging\make_release.py` rassemble ensuite les licences et crée le fichier ZIP.
 
-## Send an animation to the screen
+## Envoyer une animation sur l'écran
 
-1. Connect the keyboard with its USB cable and close the RK software.
-2. Open an image, a GIF or a video, or choose a theme.
-3. Adjust the framing, the start and end, the text and the colours.
-4. Click "Envoyer au clavier" (Send to keyboard) and leave the cable connected until the end.
+1. Branchez le clavier avec son câble USB et fermez le logiciel RK.
+2. Ouvrez une image, un GIF ou une vidéo, ou choisissez un thème.
+3. Réglez le cadrage, le début et la fin, le texte et les couleurs.
+4. Cliquez sur « Envoyer au clavier » et laissez le câble branché jusqu'à la fin.
 
-Nothing is sent to the screen unless you click.
+Rien n'est envoyé à l'écran sans un clic.
 
-## Animate the key lights
+## Animer les lumières des touches
 
-1. Connect the keyboard with its USB cable and close the RK software. The lights cannot be animated wirelessly.
-2. Open the **Éclairage** (Lighting) page. The drawing of the keyboard shows the animation, even without a keyboard or with the light off.
-3. Choose one of the six effects and adjust it.
-4. Turn on **Allumer** (Turn on). If the light cannot start, the reason is written next to the switch, and the animation starts by itself once the problem is solved.
+1. Fermez le logiciel RK. Branchez le câble USB, ou seulement le récepteur 2,4 GHz (voir « Sans câble »).
+2. Ouvrez la page **Éclairage**. Le clavier dessiné montre le résultat, même sans clavier ou lumière éteinte.
+3. Choisissez un effet, « Mes touches » ou « Réactif », et réglez-le.
+4. Activez **Allumer**. Si la lumière ne peut pas démarrer, la raison est écrite à côté, et l'animation démarre seule une fois le problème réglé.
 
-| Effect | What you see |
+| Effet | Ce que l'on voit |
 |---|---|
-| Aurore (Aurora) | wide, waving curtains of light |
-| Vagues (Waves) | bright crests separated by dark troughs |
-| Pluie (Rain) | separate drops with a fading trail |
-| Feu (Fire) | flames rising from the bottom row |
-| Plasma | blobs of colour that change shape and mix |
-| Respiration (Breathing) | the whole keyboard slowly fading in and out |
+| Aurore | de larges rideaux de lumière qui ondulent |
+| Vagues | des crêtes claires séparées par des creux sombres |
+| Pluie | des gouttes séparées avec une traînée qui s'efface |
+| Feu | des flammes qui montent de la rangée du bas |
+| Plasma | des taches de couleur qui changent de forme et se mélangent |
+| Respiration | tout le clavier qui s'allume et s'éteint lentement |
 
-**Settings:** one to four colours, speed, brightness, and direction for Aurora, Waves and Rain. Each effect remembers its own colours and direction. "Couleurs d'origine" (Original colours) brings back the colours it started with.
+**Réglages :** une à quatre couleurs, vitesse, luminosité, et direction pour Aurore, Vagues et Pluie. Chaque effet garde ses couleurs et sa direction. « Couleurs d'origine » rend celles du départ.
 
-**Presets:** "Enregistrer" (Save) keeps the effect and all its settings under a name, so you can choose it again later. If the name already belongs to another preset, the application asks before replacing it. "Supprimer" (Delete) removes the chosen preset, without asking. Tick "Rallumer à l'ouverture de l'application" (Turn on again when the application opens) to start the light as soon as you open the program. It is not ticked at first.
+**Choisir une couleur :** cliquez sur une pastille, puis dans le carré et la barre de teinte, ou tapez un code comme `#FFB454`. Le changement se voit aussitôt. « + » ajoute une couleur et « − » retire celle choisie. Les **palettes** remplacent d'un clic toutes les couleurs de l'effet. Les dix dernières couleurs choisies restent à portée de main.
 
-### Keep the application running
+### Mes touches
 
-RK GifBoard draws the animation itself, so **it must stay open**.
+Donnez une couleur fixe à chaque touche.
 
-- If you close the window while the light is on, the program keeps running and its icon stays near the clock, sometimes behind the small arrow. With the light off, closing the window quits.
-- **To reopen it:** click the icon, or start RK GifBoard again.
-- **To turn the light off or quit:** right-click the icon. "Quitter" means Quit.
+- Cliquez ou glissez sur le clavier dessiné pour poser la couleur choisie.
+- **Zones** colorie d'un clic : tout, les lettres, ZQSD, les chiffres, la rangée F, les flèches ou le pavé numérique.
+- **Gomme** éteint les touches. Choisir une couleur la désactive.
+- **Annuler** (ou Ctrl+Z) défait un geste entier, jusqu'à 50.
 
-The animation pauses while something is sent to the screen or while the clock is set, then continues by itself. It also waits while the RK software is open, the cable is unplugged or the computer sleeps.
+Le dessin est gardé quand vous fermez le programme.
 
-Nothing is saved in the keyboard: a few seconds after you turn the light off or quit, the keyboard's usual lighting comes back.
+### Réactif
 
-## Pages
+Une onde part de chaque touche frappée. Réglez ses couleurs (une par frappe, à tour de rôle), sa vitesse, sa taille et le **fond** : noir, « Mes touches » ou l'un des six effets. Pour essayer sans rien allumer, cliquez sur une touche dessinée.
 
-- **Éditeur** (Editor): the preview shows the colours and speed to expect on the keyboard. Drag the orange handles on the film strip to choose the start and end.
-- **Thèmes** (Themes): four animations with colours and text you can choose.
-- **GIF en ligne** (Online GIFs): search GIPHY or KLIPY. You need a free key: create it on their website, then paste it into the settings. It is stored in Windows Credential Manager.
-- **Bibliothèque** (Library): your saved animations, ready to reopen. Online GIFs are saved as links, because the services do not allow keeping a copy.
-- **Éclairage** (Lighting): animates the key lights, as described above.
+**Vos frappes restent privées :**
 
-## Keyboard limits
+- Seules les touches du clavier RK comptent, et seulement pendant que l'effet réactif éclaire vraiment le clavier.
+- Il ne retient que la position de la touche, le temps de dessiner l'onde.
+- Rien n'est écrit sur le disque ou dans le journal, ni envoyé sur le réseau.
+- Il ne peut ni ralentir ni bloquer ce que vous tapez.
 
-### Screen
+### Préréglages
 
-| Limit | Value |
+« Enregistrer » garde l'effet et tous ses réglages sous un nom, y compris un dessin ou le fond de l'effet réactif. Si le nom existe déjà, le programme demande avant de le remplacer. « Supprimer » retire le préréglage choisi, sans demander. Choisir un préréglage avec un dessin ou un fond remplace le vôtre : dans « Mes touches », « Annuler » retrouve l'ancien dessin.
+
+Cochez « Rallumer à l'ouverture de l'application » pour que la lumière démarre avec le programme. La case n'est pas cochée au départ.
+
+### Sans câble
+
+Sans câble USB, la lumière passe seule par le **récepteur 2,4 GHz** du clavier, et revient au câble dès que vous le branchez. La page le signale. Le Bluetooth n'est pas pris en charge.
+
+Le sans-fil a des limites :
+
+- Quand tout le clavier est allumé, l'animation est moins fluide : 7 à 8 images par seconde, contre 25 avec le câble.
+- Une image animée a 6 couleurs au plus, un dessin de « Mes touches » jusqu'à 25.
+- Après 5 minutes sans toucher au PC, la lumière se met en pause pour ménager la batterie. Elle reprend à la première action.
+- Envoyer un GIF et mettre à l'heure demandent toujours le câble.
+- La batterie du clavier ne peut pas être lue depuis le PC : regardez l'écran du clavier.
+
+### Laisser le programme ouvert
+
+RK GifBoard dessine lui-même l'animation : **il doit rester ouvert**.
+
+- Si vous fermez la fenêtre lumière allumée, le programme continue et son icône reste près de l'horloge, parfois derrière la petite flèche. Lumière éteinte, fermer la fenêtre quitte.
+- **Pour le rouvrir :** cliquez sur l'icône, ou relancez RK GifBoard.
+- **Pour éteindre la lumière ou quitter :** clic droit sur l'icône, puis « Quitter » pour quitter.
+
+L'animation se met en pause pendant un envoi à l'écran ou une mise à l'heure, puis reprend seule. Elle attend aussi quand le logiciel RK est ouvert, quand le clavier est injoignable (débranché, éteint ou en veille) et quand l'ordinateur dort.
+
+Rien n'est enregistré dans le clavier : quelques secondes après avoir éteint ou quitté, son éclairage habituel revient.
+
+## Les pages
+
+- **Éditeur** : l'aperçu montre les couleurs et la vitesse attendues sur le clavier. Faites glisser les poignées orange sur la bande d'images pour choisir le début et la fin.
+- **Thèmes** : quatre animations dont vous choisissez les couleurs et le texte.
+- **GIF en ligne** : cherchez sur GIPHY ou KLIPY. Il faut une clé gratuite : créez-la sur leur site, puis collez-la dans les réglages. Elle est rangée dans le Gestionnaire d'identification de Windows.
+- **Bibliothèque** : vos animations enregistrées, prêtes à rouvrir. Les GIF en ligne sont gardés sous forme de liens, car ces services n'autorisent pas d'en conserver une copie.
+- **Éclairage** : anime les lumières des touches, comme décrit plus haut.
+
+## Les limites du clavier
+
+### Écran
+
+| Limite | Valeur |
 |---|---|
-| Screen size | 320 × 172 pixels |
-| Number of images | 60 at most |
-| Speed | about 5 images per second |
-| Sending time | about 13 seconds per image, so 13 minutes for 60 |
-| Connection | USB cable only |
+| Taille de l'écran | 320 × 172 points |
+| Nombre d'images | 60 au plus |
+| Vitesse | environ 5 images par seconde |
+| Durée d'envoi | environ 13 secondes par image, soit 13 minutes pour 60 |
+| Liaison | câble USB seulement |
 
-- The keyboard's knob does not respond while sending.
-- The animation already on the keyboard is replaced. It cannot be read back.
-- Each send probably wears the keyboard's memory slightly. Avoid unnecessary sends.
-- The risk is low, but not zero. RK GifBoard never touches the firmware.
-- What the screen shows after a cancelled send is not known yet.
+- La molette du clavier ne répond pas pendant l'envoi.
+- L'animation déjà présente est remplacée. Elle ne peut pas être relue.
+- Chaque envoi use probablement un peu la mémoire du clavier. Évitez les envois inutiles.
+- Le risque est faible, mais pas nul. RK GifBoard ne touche jamais au logiciel interne du clavier.
+- On ne sait pas encore ce que l'écran affiche après un envoi annulé.
 
-### Key lights
+### Lumières des touches
 
-- USB cable only, and only while RK GifBoard is running and the RK software is closed.
-- Only the keyboard version tried so far (7017) is animated.
-- The lights do not react to your typing or to music.
-- RK GifBoard does not start with Windows: open it yourself.
+- Câble USB ou récepteur 2,4 GHz, seulement tant que RK GifBoard tourne et que le logiciel RK est fermé.
+- Par câble, seule la version du clavier essayée jusqu'ici (7017) est animée. Sans câble, le programme vérifie seulement qu'il s'agit d'un S98.
+- Les lumières ne réagissent pas à la musique.
+- RK GifBoard ne démarre pas avec Windows : ouvrez-le vous-même.
 
-## Where is my data?
+## Où sont mes données ?
 
-In `%LOCALAPPDATA%\RK GifBoard`: library, settings, lighting settings and presets, send counter and error log. The search key is never written there.
+Dans `%LOCALAPPDATA%\RK GifBoard` : bibliothèque, réglages, réglages et préréglages d'éclairage, compteur d'envois et journal des erreurs. La clé de recherche n'y est jamais écrite.
 
-The program used to be called RK Studio. On first launch, RK GifBoard copies the data from `%LOCALAPPDATA%\RK Studio` and finds your key. The old folder is not changed: you can delete it afterwards.
+Le programme s'appelait avant RK Studio. Au premier lancement, RK GifBoard copie les données de `%LOCALAPPDATA%\RK Studio` et retrouve votre clé. L'ancien dossier n'est pas modifié : vous pouvez le supprimer ensuite.
 
-## Develop
+## Développer
 
-After installing from source:
+Après l'installation depuis le code source :
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -n 4
@@ -124,31 +164,31 @@ After installing from source:
 .\.venv\Scripts\python.exe -m rk_gifboard --simulation
 ```
 
-- `pre_commit` checks code style and security with Ruff, and looks for secrets with detect-secrets. `python -m pre_commit install` runs it on every commit.
-- GitHub Actions repeats these checks and the tests on every push to `main` and every pull request.
-- Once a month, GitHub Actions also looks for known vulnerabilities in the dependencies with pip-audit.
-- `python -m rk_gifboard` opens the window; `--simulation` uses a fake keyboard and sends nothing.
-- `python -m rk_gifboard status` shows the keyboard's status without sending anything.
-- `python -m rk_gifboard send-test` simulates sending a test image; `--real` actually sends it, after confirmation.
-- The tests never use the real keyboard.
+- `pre_commit` vérifie le style et la sécurité du code avec Ruff, et cherche des secrets avec detect-secrets. `python -m pre_commit install` le lance à chaque commit.
+- GitHub Actions refait ces vérifications et les tests à chaque envoi sur `main` et à chaque demande de fusion.
+- Une fois par mois, GitHub Actions cherche aussi des failles connues dans les dépendances avec pip-audit.
+- `python -m rk_gifboard` ouvre la fenêtre ; `--simulation` utilise un faux clavier et n'envoie rien.
+- `python -m rk_gifboard status` affiche l'état du clavier sans rien envoyer.
+- `python -m rk_gifboard send-test` simule l'envoi d'une image d'essai ; `--real` l'envoie vraiment, après confirmation.
+- Les tests n'utilisent jamais le vrai clavier.
 
-## Project layout
+## Organisation du projet
 
-| Folder | Contents |
+| Dossier | Contenu |
 |---|---|
-| `rk_gifboard/protocol` | packets, USB connection and sending to the keyboard |
-| `rk_gifboard/lighting` | key layout, light effects, animation engine and presets |
-| `rk_gifboard/media` | opening and converting images and videos |
-| `rk_gifboard/themes` | built-in animations |
-| `rk_gifboard/providers` | GIPHY and KLIPY search |
-| `rk_gifboard/library` | animations saved on disk |
-| `rk_gifboard/ui` | window, pages and the icon near the clock |
-| `tests` | tests, organised like the code |
-| `packaging` | icon and Windows program build |
-| `docs` | [design and protocol](docs/conception.md) (in French), [implementation plan](docs/plan-de-realisation.md), [lighting design](docs/conception-eclairage.md) and [lighting plan](docs/plan-eclairage.md) |
+| `rk_gifboard/protocol` | paquets, liaison USB et sans fil, envoi au clavier |
+| `rk_gifboard/lighting` | position des touches, effets, moteur d'animation et préréglages |
+| `rk_gifboard/media` | ouverture et conversion des images et des vidéos |
+| `rk_gifboard/themes` | animations fournies |
+| `rk_gifboard/providers` | recherche GIPHY et KLIPY |
+| `rk_gifboard/library` | animations enregistrées sur le disque |
+| `rk_gifboard/ui` | fenêtre, pages et icône près de l'horloge |
+| `tests` | tests, rangés comme le code |
+| `packaging` | icône et fabrication du programme Windows |
+| `docs` | [conception et protocole](docs/conception.md), [plan de réalisation](docs/plan-de-realisation.md), [conception de l'éclairage](docs/conception-eclairage.md) et [son plan](docs/plan-eclairage.md), [conception de la version 1.2](docs/conception-eclairage-2.md) et [son plan](docs/plan-eclairage-2.md) |
 
-## License
+## Licence
 
-The source code is under the [MIT License](LICENSE).
+Le code source est sous [licence MIT](LICENSE).
 
-The packaged Windows program also contains third-party software, including x264 and x265, and is distributed as a whole under the GNU GPL version 3. Details are in its `licenses` folder.
+Le programme Windows fourni contient aussi des logiciels tiers, dont x264 et x265, et il est distribué dans son ensemble sous la licence GNU GPL version 3. Les détails sont dans son dossier `licenses`.

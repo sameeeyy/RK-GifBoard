@@ -19,6 +19,9 @@ des effets qu'il n'a pas. L'utilisateur l'a demandé après la réussite de la p
 
 ## Hors périmètre
 
+Liste de la version 1. Depuis, la version 1.2 a ajouté l'effet réactif, la peinture touche par touche et l'animation en
+direct par le récepteur 2,4 GHz : voir [conception-eclairage-2.md](conception-eclairage-2.md).
+
 - **Version 2, juste après l'essai de la version 1 :** effet réactif, des ondes autour des touches frappées. Décidé par
   l'utilisateur le 2026-12-24. Règles : une touche sert seulement à placer l'onde, puis est oubliée ; rien ne va sur
   le disque, dans le journal ou sur le réseau ; l'écoute n'est active que pendant qu'un effet réactif est allumé.
@@ -66,7 +69,9 @@ déduction, pas une observation.
 
 ## Sans fil
 
-Question posée par l'utilisateur après la validation. Réponses tirées de l'analyse statique, **non essayées**.
+Question posée par l'utilisateur après la validation. Réponses tirées de l'analyse statique, **non essayées** au moment
+de la version 1. L'animation en direct par le récepteur a ensuite été essayée et ajoutée : la conception à suivre est
+celle de la version 1.2, [conception-eclairage-2.md](conception-eclairage-2.md#4-sans-fil).
 
 | Possibilité | Ce que montre le logiciel RK |
 |---|---|

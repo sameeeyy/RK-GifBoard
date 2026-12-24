@@ -1,7 +1,8 @@
 # Éclairage RVB du RK S98 : conception de la version 1.2
 
 Statut : les trois ajouts et leur ordre ont été validés par l'utilisateur le 2026-12-24, ainsi que le sans-fil si l'essai
-réussissait. Il a réussi le même jour.
+réussissait. Il a réussi le même jour. Construit en version 1.2.0 ; **l'essai réel de l'application reste à faire** :
+les tests automatiques n'utilisent ni le vrai clavier ni les vraies frappes.
 Plan : [plan-eclairage-2.md](plan-eclairage-2.md).
 Complète [conception-eclairage.md](conception-eclairage.md), dont toutes les règles restent valables.
 
@@ -29,7 +30,7 @@ préréglage de la version 1.1 perdu.
 - « + » ajoute une pastille et la choisit.
 - Palettes toutes prêtes : un clic remplace les couleurs de l'effet.
 - Dix couleurs récentes, gardées entre deux lancements. Une couleur y entre quand on lâche la souris, pas pendant le
-  glissement.
+  glissement ; avec les flèches, après une courte pause.
 - Utilisable au clavier : flèches dans le carré et la barre.
 
 ## 2. Mes touches
@@ -72,14 +73,16 @@ préréglage de la version 1.1 perdu.
 
 - Le câble est toujours préféré. Sans câble, l'éclairage passe seul par le récepteur, et revient au câble dès qu'il est
   branché.
-- Avant toute couleur, le programme vérifie que le clavier répond et que c'est un S98.
+- Avant toute couleur, le programme vérifie que le clavier répond et que c'est un S98. La version `7017` n'est exigée
+  que par câble : par le récepteur, elle n'est pas lue.
 - 6 couleurs au plus par image animée, 25 pour un dessin fixe (limite de 200 octets). Les touches presque noires sont
   éteintes, ce qui allège l'envoi.
 - Une image inchangée n'est renvoyée que toutes les 0,5 s, pour ménager la batterie.
 - Après 5 minutes sans toucher au PC, l'éclairage sans fil s'arrête et reprend à la première action. Windows ne donne
   pour cela qu'une durée, jamais les touches.
 - La page dit quand l'éclairage passe par le sans-fil.
-- Le garde-fou n'accepte que trois commandes vers le récepteur : `88` (couleurs en direct), `05` et `07` (lecture).
+- Le garde-fou n'accepte que trois commandes vers le récepteur : `88` (couleurs en direct), `05` et `07` (lecture, chacune
+  sous une seule forme exacte).
 - `07` répond 1 quand le clavier est en ligne, 0 quand il est éteint ou en veille.
 
 ## 5. Batterie : étudiée, abandonnée
@@ -112,6 +115,26 @@ et ses états et ne connaît pas les paquets.
 ## Compatibilité
 
 `lighting.json` de la version 1.1 se charge sans perte. Les champs absents prennent leur valeur d'origine.
+
+## Décisions prises pendant la réalisation
+
+- **Flèches du sélecteur :** des appuis rapprochés forment un seul geste, terminé 800 ms après le dernier ou quand on
+  quitte le sélecteur, pour ne pas remplir les couleurs récentes.
+- **Gomme :** choisir une couleur, dans le sélecteur ou parmi les récentes, l'éteint.
+- **Préréglages réactifs :** leur fond devient l'ambiance ou le dessin courant, comme un préréglage d'ambiance remplace
+  les réglages de son effet. « Annuler » ne rend que le dessin.
+- **Confort des ondes :** elles sont tenues à une limite plus stricte que les ambiances sur tout le clavier. La limite de
+  25 % de touches qui clignotent vaut jusqu'à 4 frappes par seconde à la vitesse 50. Deux exceptions : au-delà de ces
+  valeurs, la frappe de l'utilisateur donne le rythme ; et elle n'est établie que sur fond noir (ondes noires sur fond
+  blanc : 41 % des touches).
+- **Grandes ondes :** leur lumière baisse en s'éloignant de la touche, pour que le clavier entier ne batte pas.
+- **Ouverture du récepteur :** 3 s au plus, abandonnée dès qu'un envoi, un arrêt ou un câble l'attend.
+- **Clavier toujours là :** la question `07` est posée sur le récepteur ouvert, toutes les 10 s, et la réponse lue entre
+  deux images, sans interrompre la lumière.
+- **Après 5 minutes sans action :** le récepteur n'est ni ouvert ni interrogé.
+- **Câble :** pendant l'éclairage sans fil, il est aussi cherché toutes les 10 s, au cas où la fenêtre ne l'aurait pas vu
+  revenir.
+- **Charge du processeur :** non mesurée à nouveau pour la 1.2.
 
 ## Tests
 
