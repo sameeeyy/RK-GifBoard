@@ -1,5 +1,6 @@
 from math import floor
 
+from ...themes.base import dark
 from .base import BLACK, POINTS, blend, chance, smooth
 
 
@@ -23,9 +24,11 @@ class Fire:
         ramp = (BLACK, *colors)
         image = []
         for (_, y), wide, thin in zip(POINTS, _WIDE, _THIN, strict=True):
-            flames = 0.65 * _noise(*wide, 2.2 * y + 2.2 * phase) + 0.35 * _noise(*thin, 4 * y + 5 * phase)
-            heat = smooth(1.05 * y + 1.5 * flames - 0.85)
-            image.append(blend(ramp, heat * len(colors)))
+            # Couleur : montée lente, car chaque teinte traversée peut faire clignoter la touche
+            heat = smooth(1.05 * y + 1.3 * _noise(*wide, 1.6 * y + 0.9 * phase) - 0.7)
+            # Vacillement : seule la luminosité change vite
+            flicker = 0.65 + 0.35 * smooth(1.8 * _noise(*thin, 2.5 * y + 3 * phase))
+            image.append(dark(blend(ramp, heat * len(colors)), flicker))
         return image
 
 

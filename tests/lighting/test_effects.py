@@ -1,13 +1,18 @@
 import time
+from collections import Counter
+from statistics import fmean
 
 import pytest
 
 from rk_gifboard.lighting.effects import EFFECTS
+from rk_gifboard.lighting.effects.rain import COLUMNS
 from rk_gifboard.lighting.layout import KEYS
 from rk_gifboard.lighting.settings import LightSettings, Phase, render
 
 BLACK, WHITE = (0, 0, 0), (255, 255, 255)
-RAINBOW = ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255))
+RED, BLUE = (255, 0, 0), (0, 0, 255)
+RAINBOW = (RED, (0, 255, 0), BLUE, WHITE)
+RATE = 50  # images par seconde pour mesurer les clignotements
 
 # Voisines dans le sens du mouvement : chiffres 1 à 0, puis colonne gauche du pavé numérique
 ROW = (7, 13, 19, 25, 31, 37, 43, 49, 55, 61)
@@ -29,10 +34,23 @@ def mean(colors):
     return sum(map(sum, colors)) / (len(colors) * 3 * 255)
 
 
-def rises(levels, step=0.2):
-    """Nombre de montées d'au moins `step`, chacune séparée de la suivante par une descente aussi grande."""
-    count, rising, extreme = 0, False, levels[0]
-    for level in levels:
+# Luminosité relative d'une valeur de 0 à 255 (sRGB)
+LINEAR = [v / 255 / 12.92 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in range(256)]
+
+
+def luminance(color):
+    red, green, blue = color
+    return 0.2126 * LINEAR[red] + 0.7152 * LINEAR[green] + 0.0722 * LINEAR[blue]
+
+
+def red_only(color):
+    return LINEAR[color[0]]
+
+
+def rises(levels, step):
+    """Images où finit une montée d'au moins `step` ; une descente aussi grande sépare deux montées."""
+    found, rising, extreme = [], False, levels[0]
+    for i, level in enumerate(levels):
         if rising:
             extreme = max(extreme, level)
             if level <= extreme - step:
@@ -40,8 +58,34 @@ def rises(levels, step=0.2):
         else:
             extreme = min(extreme, level)
             if level >= extreme + step:
-                count, rising, extreme = count + 1, True, level
-    return count
+                found.append(i)
+                rising, extreme = True, level
+    return found
+
+
+def too_fast(levels, step):
+    """Images qui terminent une seconde contenant plus de 3 montées."""
+    found = rises(levels, step)
+    return {i for first, fourth in zip(found, found[3:], strict=False) for i in range(fourth, first + RATE)}
+
+
+def worst_share(images, measure):
+    """Plus grande part des touches qui clignotent trop vite pendant une même seconde."""
+    keys = zip(*([measure(color) for color in image] for image in images), strict=True)
+    seconds = Counter(i for levels in keys for i in too_fast(levels, 0.1))
+    return max(seconds.values(), default=0) / len(KEYS)
+
+
+def film(settings, seconds=20):
+    """Images à la vitesse maximale, RATE par seconde réelle."""
+    clock = [0.0]
+    phase = Phase(lambda: clock[0])
+    phase.set_speed(100)
+    images = []
+    for i in range(seconds * RATE):
+        clock[0] = i / RATE
+        images.append(render(settings, phase.now()))
+    return images
 
 
 def test_catalogue():
@@ -100,6 +144,12 @@ def test_light_travels_in_the_chosen_direction(name, direction):
     assert forward < backward
 
 
+def test_falling_drops_follow_columns_of_keys():
+    for column in set(COLUMNS):
+        places = [key.cx for key, own in zip(KEYS, COLUMNS, strict=True) if own == column]
+        assert len(places) >= 3 and max(places) - min(places) < 0.12  # environ deux touches
+
+
 def test_fire_burns_from_the_bottom():
     images = [render(settings_for(EFFECTS["fire"]), i / 5) for i in range(50)]
     bottom, top = (
@@ -109,24 +159,43 @@ def test_fire_burns_from_the_bottom():
     assert bottom > 3 * top
 
 
-@pytest.mark.parametrize("colors", [(WHITE, BLACK), (BLACK, WHITE)])
-@pytest.mark.parametrize("direction", PATHS)
-def test_no_fast_flashing(effect, colors, direction):
-    clock = [0.0]
-    phase = Phase(lambda: clock[0])
-    phase.set_speed(100)
-    settings = settings_for(effect, colors=colors, speed=100, direction=direction)
-    levels = []
-    for i in range(250):
-        clock[0] = i / 25
-        levels.append(mean(render(settings, phase.now())))
-    assert rises(levels) <= 30
+@pytest.mark.parametrize("palette", ["default", "white-black", "white-black twice", "red-blue twice"])
+def test_no_fast_flashing(effect, palette):
+    colors = {
+        "default": effect.colors,
+        "white-black": (WHITE, BLACK),
+        "white-black twice": (WHITE, BLACK) * 2,
+        "red-blue twice": (RED, BLUE) * 2,
+    }[palette]
+    # Vers le bas, une vague couvre presque tout le clavier : le cas le plus sévère pour la moyenne
+    images = film(settings_for(effect, colors=colors, direction="down"))
+    for measure in (luminance, red_only) if palette == "red-blue twice" else (luminance,):
+        assert worst_share(images, measure) <= 0.25
+        assert not too_fast([fmean(map(measure, image)) for image in images], 0.2)
 
 
 def test_flashes_are_counted():
-    assert rises([0, 1] * 5) == 5
-    assert rises([0, 0.1, 0.05, 0.15] * 5) == 0
-    assert rises([0, 0.3, 0.6, 0.9]) == 1
+    assert rises([0, 1] * 5, 0.2) == [1, 3, 5, 7, 9]
+    assert rises([0, 0.1, 0.05, 0.15] * 5, 0.2) == []
+    assert rises([0, 0.3, 0.6, 0.9], 0.2) == [1]
+
+
+def strobe(per_second, seconds=2):
+    return [WHITE if i * per_second * 2 // RATE % 2 else BLACK for i in range(seconds * RATE)]
+
+
+def test_a_strobe_is_seen():
+    assert not too_fast([luminance(c) for c in strobe(3)], 0.2)
+    assert too_fast([luminance(c) for c in strobe(5)], 0.2)
+    # Une salve d'une demi-seconde suffit
+    burst = [BLACK] * 200 + strobe(10, 1)[:25] + [BLACK] * 200
+    assert too_fast([luminance(c) for c in burst], 0.2)
+    # 30 touches sur 99 clignotent
+    images = [[c] * 30 + [BLACK] * 69 for c in strobe(5)]
+    assert worst_share(images, luminance) == 30 / 99
+    # Le rouge et le bleu alternés se voient surtout dans le rouge
+    images = [[RED if c == WHITE else BLUE] * 99 for c in strobe(5)]
+    assert worst_share(images, red_only) == 1
 
 
 def test_speed_change_is_continuous():
@@ -143,6 +212,13 @@ def test_speed_change_is_continuous():
     assert phase.now() - before == pytest.approx(8)  # 2 fois
 
 
+@pytest.mark.parametrize("speed", [0, 101])
+def test_phase_refuses_bad_speeds(speed):
+    phase = Phase(lambda: 0.0)
+    with pytest.raises(ValueError):
+        phase.set_speed(speed)
+
+
 def test_render_is_cheap(effect):
     settings = settings_for(effect)
     start = time.perf_counter()
@@ -157,6 +233,15 @@ def test_render_is_cheap(effect):
         {"effect": "disparu"},
         {"colors": ()},
         {"colors": (WHITE,) * 5},
+        {"colors": ((255, 0),)},
+        {"colors": ((255, 0, 0, 0),)},
+        {"colors": ((256, 0, 0),)},
+        {"colors": ((0, -1, 0),)},
+        {"colors": ((0.5, 0, 0),)},
+        {"colors": ((True, 0, 0),)},
+        {"colors": ("abc",)},
+        {"colors": (12,)},
+        {"colors": None},
         {"speed": 0},
         {"speed": 101},
         {"brightness": -1},
@@ -173,3 +258,9 @@ def test_settings_accept_the_limits():
     for count, speed, brightness in ((1, 1, 0), (4, 100, 100)):
         LightSettings("aurora", (WHITE,) * count, speed, "up", brightness)
     assert LightSettings("aurora", (WHITE,)) == LightSettings("aurora", (WHITE,), 50, "right", 80)
+
+
+def test_colors_are_stored_as_tuples():
+    settings = LightSettings("aurora", [[255, 0, 0], [0, 0, 255]])
+    assert settings.colors == (RED, BLUE)
+    assert settings == LightSettings("aurora", (RED, BLUE))

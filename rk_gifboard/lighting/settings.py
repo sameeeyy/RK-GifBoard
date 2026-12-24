@@ -22,14 +22,26 @@ class LightSettings:
     def __post_init__(self) -> None:
         if self.effect not in EFFECTS:
             raise ValueError(f"effet inconnu : {self.effect}")
-        if not 1 <= len(self.colors) <= 4:
-            raise ValueError(f"nombre de couleurs hors limites : {len(self.colors)}")
-        if not 1 <= self.speed <= 100:
-            raise ValueError(f"vitesse hors limites : {self.speed}")
+        if not isinstance(self.colors, tuple | list) or not 1 <= len(self.colors) <= 4:
+            raise ValueError(f"il faut 1 à 4 couleurs : {self.colors!r}")
+        object.__setattr__(self, "colors", tuple(_checked_color(color) for color in self.colors))
+        _check_speed(self.speed)
         if self.direction not in PATHS:
             raise ValueError(f"direction inconnue : {self.direction}")
         if not 0 <= self.brightness <= 100:
             raise ValueError(f"luminosité hors limites : {self.brightness}")
+
+
+def _checked_color(color: object) -> Color:
+    valid = isinstance(color, tuple | list) and len(color) == 3
+    if not valid or not all(type(value) is int and 0 <= value <= 255 for value in color):
+        raise ValueError(f"couleur incorrecte : {color!r}")
+    return tuple(color)
+
+
+def _check_speed(speed: int) -> None:
+    if not 1 <= speed <= 100:
+        raise ValueError(f"vitesse hors limites : {speed}")
 
 
 def render(settings: LightSettings, phase: float) -> list[Color]:
@@ -53,6 +65,7 @@ class Phase:
             return self._advance()
 
     def set_speed(self, speed: int) -> None:
+        _check_speed(speed)
         with self._lock:
             self._advance()
             self._rate = _rate(speed)

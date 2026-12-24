@@ -22,5 +22,5 @@ class Plasma:
             b = sin(4 * hypot(x - bx, y - by) + 0.9 * phase)
             c = sin(2.3 * x + 1.9 * y + 0.7 * phase)
             level = 0.1 + 0.9 * smooth(0.6 + 0.4 * (a + b))
-            image.append(dark(sway(colors, 1.3 * (a - b + c) + 0.3 * phase), level))
+            image.append(dark(sway(colors, 0.95 * (a - b + c) + 0.3 * phase), level))
         return image
