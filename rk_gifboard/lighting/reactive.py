@@ -10,14 +10,14 @@ from threading import Lock
 from typing import TYPE_CHECKING
 
 from ..media.animation import Color
-from .effects.base import PITCH, POINTS, smooth
+from .effects.base import POINTS, smooth
 
 if TYPE_CHECKING:
     from .settings import Phase
 
 COLORS: tuple[Color, ...] = ((0, 230, 255), (150, 60, 255), (255, 50, 150))  # d'origine
 MAX_HITS = 16
-LIFE = 1.0  # durée d'une onde, dans l'unité de `Phase` : la même pour toutes les tailles
+LIFE = 1.3  # durée d'une onde, dans l'unité de `Phase` : la même pour toutes les tailles
 
 _NEAR, _FAR = 0.22, 4.0  # chemin parcouru par l'onde aux tailles 1 et 100
 _CLOSE = 0.3  # la lumière d'une onde baisse à cette distance de la touche frappée
@@ -25,9 +25,11 @@ _CLOSE = 0.3  # la lumière d'une onde baisse à cette distance de la touche fra
 # clavier à son rythme, et clignoter une à une trop de touches. Une couleur qui tranche moins sur le fond en garde
 # davantage, jusqu'à 2,5 fois plus.
 _AFAR, _LEAST_CONTRAST = 0.11, 0.4
-_CREST, _TRAIL = 0.45, 0.2  # largeur du front, et part de sa lumière que garde la traîne
-# Une grande onde va vite : son bord s'élargit avec elle, pour que chaque touche s'allume en plusieurs images.
-_EDGE = 0.12
+_CREST, _TRAIL = 0.7, 0.15  # largeur du front, et part de sa lumière que garde la traîne
+# Largeur du bord devant l'onde, puis ce qu'elle gagne avec la portée : une grande onde va vite, et chaque touche doit
+# s'allumer en plusieurs images.
+_EDGE, _WIDENING = 0.19, 0.14
+_ROUND = 1.5  # arrondit la montée et la descente de la lumière : ni départ brusque, ni pic pointu
 _EASE = 1.25  # ralentissement de l'onde : 1, aucun
 # Dernier recours, quand beaucoup de touches sont frappées ensemble. Un clignotement compte à partir de 0,2 fois la
 # lumière d'un clavier tout blanc : les ondes n'en déplacent jamais autant, quel que soit le rythme.
@@ -94,7 +96,7 @@ def draw_waves(
     levels = [0.0] * len(ground)  # part de la lumière qui vient de l'onde : 0, le fond ; 1, sa couleur
     mixes = [(0.0, 0.0, 0.0, 0.0)] * len(ground)  # lumière des ondes qui se croisent, puis leur poids total
     reach = _NEAR * (_FAR / _NEAR) ** ((size - 1) / 99)
-    edge, tail = PITCH + _EDGE * reach, 0.25 + 0.5 * reach
+    edge, tail = _EDGE + _WIDENING * reach, 0.25 + 0.5 * reach
     ground_light = fmean(map(_luminance, ground))
     for rank, hit in enumerate(reversed(hits)):
         # Une frappe peut arriver juste après la lecture de `phase`
@@ -113,11 +115,11 @@ def draw_waves(
             passed = front - distance  # négatif devant l'onde
             if passed <= -edge or passed >= tail:
                 continue
-            level = strength * ((1 + passed / edge) ** 2 if passed < 0 else (1 - passed / tail) ** 1.5)
+            level = strength * (smooth(1 + passed / edge) ** _ROUND if passed < 0 else (1 - passed / tail) ** 1.5)
             if key != hit.index:  # la touche frappée garde tout son éclat
                 level *= afar + (1 - afar) * min(close, front_close)
                 if passed > 0:  # un front net, puis une traîne plus douce
-                    level *= _TRAIL + (1 - _TRAIL) * max(1 - passed / _CREST, 0.0) ** 2
+                    level *= _TRAIL + (1 - _TRAIL) * smooth(1 - passed / _CREST) ** _ROUND
             # La plus forte donne la lumière, sans rien ajouter ; toutes donnent la couleur, chacune selon sa force.
             if level > levels[key]:
                 levels[key] = level

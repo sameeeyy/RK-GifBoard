@@ -130,8 +130,10 @@ et ses états et ne connaît pas les paquets.
   blanc : 41 % des touches).
 - **Grandes ondes :** leur lumière baisse en s'éloignant de la touche, pour que le clavier entier ne batte pas.
 - **Ondes qui se croisent :** demandé après l'essai. La plus forte donne la lumière, sans rien ajouter ; toutes donnent
-  la couleur, chacune selon sa force. Le bord d'une onde s'élargit avec sa taille, pour que les touches s'allument en
-  plusieurs images.
+  la couleur, chacune selon sa force. Le bord d'une onde s'élargit avec sa taille, sa montée et sa descente sont
+  arrondies et elle dure 30 % de plus, pour que les touches s'allument et s'éteignent en plusieurs images.
+- **Luminosité du fond :** demandée après l'essai, séparée de celle des ondes et gardée dans les préréglages. Un fichier
+  plus ancien donne au fond la luminosité des ondes, comme avant.
 - **Ouverture du récepteur :** 3 s au plus, abandonnée dès qu'un envoi, un arrêt ou un câble l'attend.
 - **Clavier toujours là :** la question `07` est posée sur le récepteur ouvert, toutes les 10 s, et la réponse lue entre
   deux images, sans interrompre la lumière.

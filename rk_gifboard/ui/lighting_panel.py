@@ -173,6 +173,8 @@ class LightingPanel(QWidget):
         )
         self.waves_name = QLabel("Ondes", objectName="muted")
         self.ground_name = QLabel("Fond", objectName="muted")
+        brightness.setSpacing(8)
+        below.setSpacing(8)
         brightness.insertWidget(0, self.waves_name)
         brightness.addWidget(self.ground_name)
         brightness.addLayout(below, 1)

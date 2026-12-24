@@ -41,6 +41,8 @@ This creates `dist\RK GifBoard\RK GifBoard.exe`. The program needs the whole `RK
 3. Adjust the framing, the start and end, the text and the colours.
 4. Click "Envoyer au clavier" (Send to keyboard) and leave the cable connected until the end.
 
+The last animation you sent opens by itself the next time you start the program, with its settings. « Dernier envoi » (Last sent) brings it back at any time. An online GIF is downloaded again, and only when you click.
+
 Nothing is sent to the screen unless you click.
 
 ## Animate the key lights
@@ -76,7 +78,7 @@ Your painting is kept when you close the program.
 
 ### Reactive
 
-With « Réactif », a wave starts from each key you strike. Choose its colours (one per strike, in turn), speed, size and the **background**: black, « Mes touches » or one of the six effects. To try it without turning anything on, click a drawn key.
+With « Réactif », a wave starts from each key you strike. Choose its colours (one per strike, in turn), speed, size and the **background**: black, « Mes touches » or one of the six effects. Where waves meet, their colours mix. The waves and the background each have their own brightness. To try it without turning anything on, click a drawn key.
 
 **Your typing stays private:**
 
@@ -150,7 +152,7 @@ Nothing is saved in the keyboard: a few seconds after you turn the light off or 
 
 ## Where is my data?
 
-In `%LOCALAPPDATA%\RK GifBoard`: library, settings, lighting settings and presets, send counter and error log. The search key is never written there.
+In `%LOCALAPPDATA%\RK GifBoard`: library, last animation sent, settings, lighting settings and presets, send counter and error log. The search key is never written there.
 
 The program used to be called RK Studio. On first launch, RK GifBoard copies the data from `%LOCALAPPDATA%\RK Studio` and finds your key. The old folder is not changed: you can delete it afterwards.
 
