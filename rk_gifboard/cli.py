@@ -95,6 +95,7 @@ def main(
         transport = open_transport(device)
     except DeviceGone:
         print(FAILURES["open"])
+        print("Si RK GifBoard est ouvert, quittez-le : clic droit sur son icône près de l'horloge, puis « Quitter ».")
         return 3
     try:
         return _upload(transport, frames, sleep)

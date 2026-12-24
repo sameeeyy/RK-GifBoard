@@ -6,7 +6,7 @@ from typing import Protocol
 
 import hid
 
-from ..windows import SingleUse
+from ..windows import SingleUse, in_services_session
 from .discovery import DeviceInfo
 from .packets import (
     ALLOWED_COMMANDS,
@@ -48,25 +48,41 @@ def check_report(report: bytes) -> None:
             raise ForbiddenReport("octets après les couleurs")
 
 
+def _reserve(path: bytes) -> list[SingleUse]:
+    """Un second RK GifBoard ne doit pas écrire en même temps, même ouvert par un autre utilisateur connecté."""
+    old = f"RK Studio {hashlib.sha256(path).hexdigest()}"  # propre à une session, pour exclure aussi la version 1.0.0
+    names = [f"Global\\{old}"] if in_services_session() else [f"Global\\{old}", old]
+    locks: list[SingleUse] = []
+    try:
+        for name in names:
+            locks.append(SingleUse(name))
+    except OSError as error:
+        _release(locks)
+        raise DeviceGone("clavier déjà utilisé") from error
+    return locks
+
+
+def _release(locks: list[SingleUse]) -> None:
+    for lock in locks:
+        lock.release()
+
+
 class HidTransport:
     """Le vrai clavier, par hidapi, avec des lectures toujours limitées dans le temps."""
 
     _INPUT_SIZE = 8
 
     def __init__(self, device: DeviceInfo, open_handle: Callable[[], "hid.device"] | None = None):
+        self._locks = _reserve(device.path)
         try:
-            # Un second RK GifBoard ne doit pas écrire en même temps.
-            # Le nom reste celui de RK Studio, l'ancien nom du programme, pour l'exclure aussi.
-            self._lock = SingleUse(f"RK Studio {hashlib.sha256(device.path).hexdigest()}")
-        except OSError as error:
-            raise DeviceGone("clavier déjà utilisé") from error
-        self._handle = (open_handle or hid.device)()
-        try:
+            self._handle = (open_handle or hid.device)()
             self._handle.open_path(device.path)
             self._handle.set_nonblocking(1)
-        except OSError as error:
-            self._lock.release()
-            raise DeviceGone("ouverture impossible") from error
+        except Exception as error:
+            _release(self._locks)
+            if isinstance(error, OSError):
+                raise DeviceGone("ouverture impossible") from error
+            raise
 
     def send(self, report: bytes) -> None:
         check_report(report)
@@ -84,8 +100,10 @@ class HidTransport:
             pass
 
     def close(self) -> None:
-        self._handle.close()
-        self._lock.release()
+        try:
+            self._handle.close()
+        finally:
+            _release(self._locks)
 
 
 # Une réponse simulée reçoit le numéro d'envoi et le rapport, et rend les rapports

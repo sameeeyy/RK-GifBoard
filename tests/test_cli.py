@@ -1,4 +1,5 @@
 import io
+import os
 from dataclasses import replace
 
 import pytest
@@ -6,7 +7,7 @@ from PIL import Image
 
 from rk_gifboard.cli import main
 from rk_gifboard.protocol.discovery import DeviceInfo
-from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, reject
+from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, HidTransport, reject
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 
@@ -176,6 +177,29 @@ def test_open_failure_is_reported(bench):
     bench.open = gone
     assert bench.run("send-test", "--real") != 0
     assert "débranché" in bench.output
+    assert "quittez-le" in bench.output and "près de l'horloge" in bench.output
+
+
+def test_keyboard_already_in_use_says_to_quit_the_program(bench):
+    """Avec la vraie réservation du clavier, et un accès simulé."""
+    device = replace(S98, path=b"s98-cli-%d" % os.getpid())
+    bench.devices = [device]
+
+    class Handle:
+        def open_path(self, path):
+            pass
+
+        def set_nonblocking(self, value):
+            pass
+
+        def close(self):
+            pass
+
+    holder = HidTransport(device, open_handle=Handle)  # comme un éclairage dont la fenêtre est cachée
+    bench.open = lambda device: HidTransport(device, open_handle=Handle)
+    assert bench.run("send-test", "--real") == 3
+    holder.close()
+    assert "RK GifBoard" in bench.output and "quittez-le" in bench.output and "près de l'horloge" in bench.output
 
 
 @pytest.mark.parametrize("frames", ["0", "61", "x"])

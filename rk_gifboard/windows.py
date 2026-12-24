@@ -47,7 +47,10 @@ def user_key() -> str:
 
 
 class SingleUse:
-    """Nom réservé dans Windows : OSError si un autre programme le tient déjà."""
+    """Nom réservé dans Windows : OSError si un autre programme le tient déjà.
+
+    Sans « Global\\ » devant, il n'est réservé que dans la session de l'utilisateur.
+    """
 
     _ALREADY_EXISTS = 183
 
@@ -58,6 +61,7 @@ class SingleUse:
         self._kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         self._handle = self._kernel32.CreateMutexW(None, False, name)
         error = ctypes.get_last_error()
+        # Sans poignée : le nom existe, mais un autre utilisateur le tient et Windows en refuse l'accès.
         if not self._handle or error == self._ALREADY_EXISTS:
             self.release()
             raise OSError("déjà utilisé")
@@ -66,6 +70,14 @@ class SingleUse:
         if self._handle:
             self._kernel32.CloseHandle(self._handle)
             self._handle = None
+
+
+def in_services_session() -> bool:
+    """Vrai dans la session 0 (service, connexion SSH), où un nom avec ou sans « Global\\ » désigne le même objet."""
+    kernel32, session = ctypes.windll.kernel32, wintypes.DWORD()
+    return bool(kernel32.ProcessIdToSessionId(kernel32.GetCurrentProcessId(), ctypes.byref(session))) and (
+        session.value == 0
+    )
 
 
 def _guid(text: str):
