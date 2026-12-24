@@ -3,7 +3,9 @@ import time
 
 import pytest
 
+from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.layout import KEYS
+from rk_gifboard.lighting.settings import LightSettings, render
 from rk_gifboard.protocol import wireless
 from rk_gifboard.protocol.discovery import DeviceInfo
 from rk_gifboard.protocol.transport import DeviceGone, ForbiddenReport
@@ -71,8 +73,35 @@ def test_colours_are_sent_green_red_blue():
 def test_all_dark_packet():
     expected = [report("13 88 01 00 23 00 00 00")]
     assert live_packets({}, 6) == expected
-    assert live_packets({0: (0, 0, 0), 7: (11, 11, 11)}, 6) == expected
-    assert data_of(live_packets({0: (12, 0, 0), 7: (11, 11, 11)}, 6)) == bytes([0, 12, 0, 1, 0])
+    assert live_packets({0: (0, 0, 0), 7: (0, 0, 0)}, 6) == expected
+
+
+def lit_keys(colors):
+    return groups_of(data_of(live_packets(colors, 6))).keys()
+
+
+@pytest.mark.parametrize(
+    "brightest, least", [((255, 0, 0), 12), ((0, 0, 128), 7), ((0, 21, 0), 1), ((22, 0, 0), 2), ((1, 0, 0), 1)]
+)
+def test_a_key_is_lit_compared_with_the_brightest(brightest, least):
+    colors = {0: brightest, 1: (0, least, 0), 2: (least - 1,) * 3, 3: (0, 0, 0)}
+    assert lit_keys(colors) == {0, 1}
+
+
+def image(effect, brightness, moment=1.0):
+    settings = LightSettings(effect, EFFECTS[effect].colors, brightness=brightness)
+    return {key.led: color for key, color in zip(KEYS, render(settings, moment), strict=True)}
+
+
+@pytest.mark.parametrize("brightness", [3, 5, 8])
+def test_a_dim_image_keeps_its_lit_keys(brightness):
+    for moment in (0.0, 1.0, 2.5, 7.0):
+        assert len(lit_keys(image("aurora", brightness, moment))) == len(KEYS)
+
+
+@pytest.mark.parametrize("brightness", [5, 10, 100])
+def test_rain_still_leaves_its_dark_keys_out(brightness):
+    assert 0 < len(lit_keys(image("rain", brightness))) < len(KEYS)
 
 
 def test_full_keyboard_six_colours_is_nine_packets():
@@ -126,8 +155,11 @@ def test_reduction_keeps_what_fits_and_never_lights_a_dark_key():
 
 
 def test_merged_colours_stay_lit():
-    reduced = reduce_colors({0: (12, 0, 0), 1: (0, 12, 0), 2: (0, 0, 12)}, 1)
+    colors = {0: (12, 0, 0), 1: (0, 12, 0), 2: (0, 0, 12)}
+    reduced = reduce_colors({**colors, 3: WHITE}, 2)
     assert all(max(color) >= 12 for color in reduced.values())
+    dimmest = {0: (1, 0, 0), 1: (0, 1, 0), 2: (0, 0, 1)}
+    assert all(max(color) == 1 for color in reduce_colors(dimmest, 1).values())
 
 
 def test_reduction_is_deterministic_and_close_to_a_gradient():

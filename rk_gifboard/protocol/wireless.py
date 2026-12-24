@@ -4,7 +4,7 @@ import contextlib
 import math
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 import hid
 
@@ -24,7 +24,7 @@ ALLOWED_COMMANDS = frozenset({CMD_LIVE, CMD_IDENTITY, CMD_ONLINE})
 
 _PIECE = 14  # octets de données par paquet
 _MAX_DATA = 200  # par image
-_DARK = 12  # une touche dont aucune composante n'atteint ce niveau reste éteinte
+_DARK = 12  # sur 255, par rapport à la touche la plus vive de l'image : une touche moins vive reste éteinte
 _PASSES = 4  # ajustements des couleurs réduites : au-delà, le gain ne se voit plus
 
 _S98 = bytes([6, 0, 0, 0, 0, 0x79])
@@ -89,8 +89,10 @@ def check_wireless_report(report: bytes) -> None:
         raise ForbiddenReport("données inattendues")
 
 
-def _lit(color: Color) -> bool:
-    return max(color) >= _DARK
+def _least_lit(colors: Iterable[Color]) -> int:
+    """Plus petite composante la plus vive d'une touche allumée. Au moins 1 : le noir est toujours éteint."""
+    brightest = max(map(max, colors), default=0)
+    return max(1, math.ceil(_DARK * brightest / 255))
 
 
 def _nearest(color: Color, centres: list[Color]) -> int:
@@ -103,13 +105,12 @@ def _nearest(color: Color, centres: list[Color]) -> int:
     return best
 
 
-def _average(colors: list[Color], counts: Mapping[Color, int]) -> Color:
+def _average(colors: list[Color], counts: Mapping[Color, int], least: int) -> Color:
     total = sum(counts[color] for color in colors)
-    mean = tuple(round(sum(color[i] * counts[color] for color in colors) / total) for i in range(3))
-    if _lit(mean):
-        return mean
+    mean = [sum(color[i] * counts[color] for color in colors) / total for i in range(3)]
     # Deux couleurs tout juste allumées peuvent donner une moyenne éteinte.
-    return tuple(round(value * _DARK / max(mean)) for value in mean)
+    gain = max(1, least / max(mean))
+    return tuple(round(value * gain) for value in mean)
 
 
 def reduce_colors(colors: Mapping[int, Color], max_colors: int) -> dict[int, Color]:
@@ -120,7 +121,8 @@ def reduce_colors(colors: Mapping[int, Color], max_colors: int) -> dict[int, Col
     """
     if max_colors < 1:
         raise ValueError(f"il faut au moins une couleur : {max_colors}")
-    counts = Counter(color for color in colors.values() if _lit(color))
+    least = _least_lit(colors.values())
+    counts = Counter(color for color in colors.values() if max(color) >= least)
     if len(counts) <= max_colors:
         return dict(colors)
     found = sorted(counts)
@@ -142,7 +144,9 @@ def reduce_colors(colors: Mapping[int, Color], max_colors: int) -> dict[int, Col
             groups[_nearest(color, centres)].append(color)
         if groups == previous:
             break
-        centres = [_average(group, counts) if group else centre for group, centre in zip(groups, centres, strict=True)]
+        centres = [
+            _average(group, counts, least) if group else centre for group, centre in zip(groups, centres, strict=True)
+        ]
 
     merged = {color: centre for group, centre in zip(groups, centres, strict=True) for color in group}
     return {led: merged.get(color, color) for led, color in colors.items()}
@@ -155,7 +159,8 @@ def live_packets(colors: Mapping[int, Color], max_colors: int) -> list[bytes]:
             raise ValueError(f"numéro de LED hors limites : {led}")
         if len(color) != 3 or not all(isinstance(value, int) and 0 <= value <= 255 for value in color):
             raise ValueError(f"couleur incorrecte : {color!r}")
-    lit = {led: tuple(color) for led, color in sorted(colors.items()) if _lit(color)}
+    least = _least_lit(colors.values())
+    lit = {led: tuple(color) for led, color in sorted(colors.items()) if max(color) >= least}
     # Chaque couleur coûte 4 octets et chaque touche 1 : au-delà de 100 touches, la place limite les couleurs.
     lit = reduce_colors(lit, min(max_colors, (_MAX_DATA - len(lit)) // 4))
     if not lit:
