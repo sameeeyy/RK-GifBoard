@@ -80,33 +80,23 @@ préréglage de la version 1.1 perdu.
   pour cela qu'une durée, jamais les touches.
 - La page dit quand l'éclairage passe par le sans-fil.
 - Le garde-fou n'accepte que trois commandes vers le récepteur : `88` (couleurs en direct), `05` et `07` (lecture).
-  La lecture `4A` s'y ajoute avec la batterie.
 - `07` répond 1 quand le clavier est en ligne, 0 quand il est éteint ou en veille.
 
-## 5. Batterie
+## 5. Batterie : étudiée, abandonnée
 
-Demandé par l'utilisateur le 2026-12-24 : lire la batterie sans fil et prévenir dans Windows à 15 %.
+Demandé par l'utilisateur le 2026-12-24 : lire la batterie sans fil et prévenir dans Windows à 15 %, en restant près de
+l'horloge, avec une case pour le désactiver. **Le S98 ne transmet pas sa batterie au PC en 2,4 GHz par un moyen connu.**
 
-Trouvé par analyse statique de `DeviceDriver.exe` 1.0.6.8, **pas encore essayé** :
-
-| Moyen | Format |
+| Piste | Résultat |
 |---|---|
-| Demande au récepteur | commande `4A`, cinquième octet `00` ; réponse de 2 octets : niveau de 0 à 100, puis état |
-| Annonce spontanée du clavier | rapport `13 0A`, données `05`, niveau, état ; données `02 00` quand le clavier passe hors ligne |
-| Demande par câble | commande `87`, réponse de 2 octets (non prévue ici) |
+| Commande `4A` du logiciel RK (deux octets : niveau, état) | aucune réponse du clavier, demandée avec une longueur de 0 puis de 2 |
+| Annonce spontanée `13 0A`, type `05` | jamais reçue, même quand l'écran du clavier est passé de 88 à 87 % pendant l'écoute |
+| Allumage, branchement et débranchement du câble | seule une annonce de connexion (type `02`) arrive, à l'allumage |
+| Réponses complètes à `07` et `05` | aucune valeur proche du pourcentage |
+| Logiciel web de RK (`drive.rkgaming.com`, lu le 2026-12-24) | sa partie S98 par récepteur n'a pas de lecture de batterie, celle d'autres appareils RK en a une |
 
-État : `10` en charge ; un second cas, quatre bits de poids faible à 1, est sans doute « chargée ».
-
-Le logiciel RK n'affiche la batterie que si `KB.ini` contient `ShowPower`. Aucun modèle installé ne l'a, S98 compris : le
-clavier peut donc ne pas répondre. L'essai `test_batterie.py`, en lecture seule, doit le dire avant de construire.
-
-Si le clavier répond :
-
-- Niveau affiché en haut de la fenêtre et dans l'info-bulle de l'icône, sans fil seulement.
-- Notification Windows à 15 % ou moins, une seule fois. Elle est réarmée quand la batterie repasse au-dessus de 20 % ou
-  se met en charge.
-- Lecture toutes les 5 minutes et à chaque annonce du clavier, éclairage allumé ou non.
-- L'alerte ne marche que pendant que RK GifBoard tourne. Rester près de l'horloge pour elle est un choix à faire valider.
+Aucun pourcentage ne sera estimé : un chiffre inventé serait pire que rien. L'alerte redeviendrait possible si une mise à
+jour du clavier ou du logiciel RK ajoutait cette lecture. Le niveau reste visible sur l'écran du clavier.
 
 ## Approches
 

@@ -204,9 +204,9 @@ A colour whose largest component is under 12 counts as unlit. At most `max_color
 - [ ] **Step 4: Full checks green**, engine tests 10 times in a row.
 - [ ] **Step 5: Commit** `feat: light the keyboard without the cable`.
 
-### Task 9: Battery (gated)
+### Task 9: Battery — dropped
 
-Starts only once the user has run `.superpowers/test_batterie.py --real` and the keyboard answered. Its brief is written from that result; spec section 5 is the behaviour. If the keyboard does not answer, this task is dropped and the design says so.
+Three trials on the real keyboard and RK's own code show no way to read it over 2.4 GHz: see section 5 of the spec.
 
 ### Task 10: Documentation and 1.2.0
 
