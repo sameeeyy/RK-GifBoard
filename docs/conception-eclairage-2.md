@@ -150,7 +150,8 @@ et ses états et ne connaît pas les paquets.
 - **Fond et ondes sans fil :** l'utilisateur a vu des touches changer de couleur avant l'arrivée de l'onde. Les 6 couleurs
   étaient choisies sur toute l'image : une onde en prenait au fond, qui changeait partout (sur l'aurore, 630 touches non
   atteintes sur 632). Le fond est maintenant réduit à part, comme s'il était seul, et les ondes ont 6 couleurs à elles.
-  Une image passe de 9 à 11 paquets au plus pendant une onde. Vérifié par le calcul, pas encore sur le clavier.
+  Une image passe de 9 à 11 paquets au plus pendant une onde. Vérifié par le calcul, puis sur le clavier
+  par l'utilisateur le 2026-12-24.
 - **Départ d'une onde :** seule la touche frappée s'allume aussitôt ; les autres montent en 0,3 s à vitesse normale.
 - **Ouverture du récepteur :** 3 s au plus, abandonnée dès qu'un envoi, un arrêt ou un câble l'attend.
 - **Clavier toujours là :** la question `07` est posée sur le récepteur ouvert, toutes les 10 s, et la réponse lue entre
