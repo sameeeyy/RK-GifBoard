@@ -59,6 +59,8 @@ class KeyboardView(QWidget):
 
     def show_colors(self, colors: list[Color]) -> None:
         """Une couleur par touche, dans l'ordre de KEYS. Appelée à chaque image de l'animation."""
+        if colors == self._colors and self._halo_age == 0:
+            return  # tout est déjà dessiné, halo compris
         self._colors = colors
         self._halo_age += 1
         self.update()
@@ -158,7 +160,7 @@ class KeyboardView(QWidget):
         width, height = _WIDTH * self._unit, _HEIGHT * self._unit
         self._case = QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
 
-        self._halo_age = _HALO_EVERY  # à refaire
+        self._halo_age = _HALO_EVERY  # images depuis le dernier halo ; ici, à refaire
         self._ratio = self.devicePixelRatioF()
         to_screen = QTransform.fromScale(self._ratio, self._ratio)
         area = to_screen.mapRect(self._case).toAlignedRect().adjusted(-1, -1, 1, 1)

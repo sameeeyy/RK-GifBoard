@@ -169,3 +169,26 @@ def test_key_under_the_mouse_is_outlined(bench, view):
     assert bench.picture() == hovered
     QApplication.sendEvent(view, QEvent(QEvent.Type.Leave))
     assert bench.picture() == before
+
+
+@pytest.mark.parametrize("changes", [1, 2, 3])
+def test_unchanged_colours_are_not_drawn_again(bench, view, monkeypatch, changes):
+    drawn = []
+    monkeypatch.setattr(view, "update", lambda: drawn.append(1) or view.repaint())
+    view.repaint()
+    for level in range(changes):
+        last = [(60 * level + 50, 0, 200)] * len(KEYS)
+        view.show_colors(list(last))
+    before = len(drawn)
+    for _ in range(10):
+        view.show_colors(list(last))
+    assert before == changes and len(drawn) <= changes + 1  # une fois de plus au besoin, pour le halo
+
+    fresh = KeyboardView()
+    bench.qtbot.addWidget(fresh)
+    fresh.resize(view.size())
+    fresh.show_colors(last)
+    assert bench.picture() == fresh.grab().toImage()
+    settled = len(drawn)
+    view.show_colors([(0, 200, 0)] * len(KEYS))
+    assert len(drawn) == settled + 1
