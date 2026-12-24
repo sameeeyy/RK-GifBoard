@@ -174,6 +174,33 @@ def test_code_being_typed_goes_to_the_swatch_it_was_typed_for(bench, panel, qtbo
     assert panel.settings().colors == (RED, *EFFECTS["aurora"].colors[1:])
 
 
+def test_ten_arrow_taps_add_one_recent_colour(bench, panel, qtbot):
+    bench.edit(RED)
+    for _ in range(10):
+        qtbot.keyClick(panel.picker.square, Qt.Key.Key_Down)
+    assert panel.state.recent == (RED,) and len(bench.changed) == 11
+    qtbot.waitUntil(lambda: len(panel.state.recent) > 1, timeout=1500)
+    assert panel.state.recent == (panel.settings().colors[0], RED)
+
+
+def test_changing_swatch_right_after_a_tap_keeps_both_colours(bench, panel, qtbot):
+    first, second, third = EFFECTS["aurora"].colors
+    qtbot.keyClick(panel.picker.square, Qt.Key.Key_Down)
+    tapped = panel.picker.color()
+    panel.color_buttons[1].click()
+    assert tapped != first and panel.state.recent == (tapped,)
+    assert panel.settings().colors == (tapped, second, third) and panel.picker.color() == second
+
+
+def test_closing_right_after_a_tap_saves_it(bench, panel, qtbot):
+    panel.show()
+    qtbot.keyClick(panel.picker.square, Qt.Key.Key_Down)
+    tapped = panel.picker.color()
+    panel.hide()
+    saved = bench.store.load()
+    assert saved.recent == (tapped,) and saved.current.colors[0] == tapped
+
+
 def test_palette_replaces_the_colours(bench, panel):
     assert len(panel.palette_buttons) == len(PALETTES) == 8
     for palette, button in zip(PALETTES, panel.palette_buttons, strict=True):

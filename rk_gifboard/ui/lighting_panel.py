@@ -287,6 +287,7 @@ class LightingPanel(QWidget):
         self._store.save(self.state)
 
     def save_pending(self) -> None:
+        self.picker.settle()
         if self._saver.isActive():
             self._save()
 

@@ -5,9 +5,18 @@ import re
 from collections.abc import Sequence
 from itertools import zip_longest
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..lighting.store import MAX_RECENT
 from ..media.animation import Color
@@ -17,13 +26,18 @@ from .widgets import ColorButton
 _CODE = re.compile(r"#?([0-9a-fA-F]{6})")
 _MARGIN = 8  # le repère reste entier jusque dans les coins
 _RECENT_COLUMNS = 5
+_TAPS_MS = 800  # des frappes plus rapprochées forment un seul geste
 
 
 class _Pad(QWidget):
     """Surface où un repère se déplace, à la souris ou avec les flèches. `x` et `y` vont de 0 à 1."""
 
     moved = Signal()  # par l'utilisateur seulement
-    released = Signal()  # fin d'un geste : bouton de la souris ou flèche relâchés
+    grabbed = Signal()  # bouton de la souris enfoncé
+    dropped = Signal()  # et relâché
+    arrow_pressed = Signal()
+    arrows_released = Signal()  # plus aucune flèche enfoncée
+    left = Signal()  # le clavier est passé à autre chose
 
     ARROWS: dict[Qt.Key, tuple[int, int]]
     STEP: float
@@ -31,7 +45,8 @@ class _Pad(QWidget):
     def __init__(self, name: str):
         super().__init__(accessibleName=name)
         self.x_part = self.y_part = 0.0
-        self._dragging = self._arrow_held = False
+        self._dragging = False
+        self._arrows_held: set[int] = set()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     def place(self, x: float, y: float) -> None:
@@ -53,6 +68,7 @@ class _Pad(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._dragging = True
+            self.grabbed.emit()
             self._follow(event.position())
 
     def mouseMoveEvent(self, event):
@@ -62,7 +78,7 @@ class _Pad(QWidget):
     def mouseReleaseEvent(self, event):
         if self._dragging and event.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
-            self.released.emit()
+            self.dropped.emit()
 
     def keyPressEvent(self, event):
         if event.key() not in self.ARROWS:
@@ -70,7 +86,8 @@ class _Pad(QWidget):
             return
         step = self.STEP * (10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
         x, y = self.ARROWS[event.key()]
-        self._arrow_held = True
+        self._arrows_held.add(event.key())
+        self.arrow_pressed.emit()
         self.place(self.x_part + x * step, self.y_part + y * step)
         self.moved.emit()
 
@@ -78,16 +95,14 @@ class _Pad(QWidget):
         if event.key() not in self.ARROWS:
             super().keyReleaseEvent(event)
         elif not event.isAutoRepeat():
-            self._end_arrow()
+            self._arrows_held.discard(event.key())
+            if not self._arrows_held:
+                self.arrows_released.emit()
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
-        self._end_arrow()  # la touche sera relâchée ailleurs
-
-    def _end_arrow(self) -> None:
-        if self._arrow_held:
-            self._arrow_held = False
-            self.released.emit()
+        self._arrows_held.clear()  # elles seront relâchées ailleurs
+        self.left.emit()
 
     def _draw_focus(self, p: QPainter) -> None:
         if self.hasFocus():
@@ -112,7 +127,7 @@ class _Square(_Pad):
         self.setMinimumSize(200, 130)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.CrossCursor)
-        self._hue = 0.0
+        self._hue, self._color = 0.0, QColor()
         self._shades, self._drawn = QPixmap(), None
 
     def show_color(self, hue: float, color: Color) -> None:
@@ -203,17 +218,25 @@ class ColorPicker(QWidget):
     """La position des repères est gardée à part de la couleur : un gris ou un noir n'a pas de teinte à lui."""
 
     edited = Signal(object)  # Color, à chaque changement fait par l'utilisateur
-    settled = Signal(object)  # Color, à la fin de chaque geste
+    settled = Signal(object)  # Color, à la fin de chaque geste qui l'a changée
 
     def __init__(self):
         super().__init__()
         self._color: Color = (255, 0, 0)
+        self._before: Color | None = None  # couleur au début du geste en cours
+        self._announcing = False
+        self._pause = QTimer(self, singleShot=True, interval=_TAPS_MS)
+        self._pause.timeout.connect(self.settle)
         self.square, self.hue = _Square(), _HueBar()
         self.square.place(1, 0)
         self.hue.place(0, 0)
         for pad in (self.square, self.hue):
             pad.moved.connect(self._on_moved)
-            pad.released.connect(lambda: self.settled.emit(self._color))
+            pad.grabbed.connect(self.settle)
+            pad.dropped.connect(self.settle)
+            pad.arrow_pressed.connect(self._pause.stop)
+            pad.arrows_released.connect(self._pause.start)
+            pad.left.connect(self._on_left)
         self.code = QLineEdit(accessibleName="Code de la couleur", toolTip="Code de la couleur, par exemple #FFB454")
         self.code.setFixedWidth(104)
         self.code.editingFinished.connect(self._read_code)
@@ -222,7 +245,10 @@ class ColorPicker(QWidget):
         recent = QGridLayout()
         recent.setSpacing(2)
         for i, button in enumerate(self.recent_buttons):
-            button.clicked.connect(lambda _=False, n=i: self._take(self._recent[n]))
+            # Ne prend pas le clavier à la souris : cela finirait un geste, et décalerait les couleurs sous le clic.
+            button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            button.pressed.connect(lambda n=i: self._aim(n))
+            button.clicked.connect(lambda: self._take(self._aimed))
             recent.addWidget(button, i // _RECENT_COLUMNS, i % _RECENT_COLUMNS)
         lower = QGridLayout()
         lower.setHorizontalSpacing(20)
@@ -252,6 +278,8 @@ class ColorPicker(QWidget):
         return self._color
 
     def set_color(self, color: Color) -> None:
+        if not self._announcing:
+            self.settle()
         # La page rend chaque couleur que l'utilisateur modifie : les repères ne doivent pas bouger pour autant.
         if color == self._color:
             return
@@ -262,6 +290,16 @@ class ColorPicker(QWidget):
             self.hue.place(0, hue)
         self._show()
 
+    def settle(self) -> None:
+        """Termine le geste en cours, s'il y en a un, sans attendre la fin de la pause."""
+        self._pause.stop()
+        before, self._before = self._before, None
+        if before not in (None, self._color):
+            self.settled.emit(self._color)
+
+    def hideEvent(self, event):
+        self.settle()
+
     def set_recent(self, colors: Sequence[Color]) -> None:
         self._recent = tuple(colors[:MAX_RECENT])
         for button, color in zip_longest(self.recent_buttons, self._recent):
@@ -271,26 +309,42 @@ class ColorPicker(QWidget):
         self.square.show_color(self.hue.y_part, self._color)
         self.code.setText(QColor(*self._color).name().upper())
 
+    def _on_left(self) -> None:
+        now = QApplication.focusWidget()
+        if now in (self.square, self.hue) and now is not self.sender():
+            self._pause.start()  # du carré à la barre, le geste continue
+        else:
+            self.settle()
+
     def _on_moved(self) -> None:
+        if self._before is None:
+            self._before = self._color
         shade = colorsys.hsv_to_rgb(self.hue.y_part, self.square.x_part, 1 - self.square.y_part)
         color = tuple(round(part * 255) for part in shade)
         changed = color != self._color
         self._color = color
         self._show()
         if changed:
-            self.edited.emit(color)
+            self._announce()
+
+    def _announce(self) -> None:
+        self._announcing = True
+        self.edited.emit(self._color)
+        self._announcing = False
 
     def _read_code(self) -> None:
         found = _CODE.fullmatch(self.code.text().strip())
-        color = tuple(bytes.fromhex(found[1])) if found else self._color
-        if color == self._color:
-            self._show()  # remet le code en forme, ou l'ancien
-        else:
-            self._take(color)
+        self._take(tuple(bytes.fromhex(found[1])) if found else self._color)
+
+    def _aim(self, index: int) -> None:
+        self._aimed = self._recent[index]
 
     def _take(self, color: Color) -> None:
         """Couleur donnée d'un coup, par son code ou parmi les récentes."""
-        if color != self._color:
-            self.set_color(color)
-            self.edited.emit(color)
-        self.settled.emit(color)
+        before = self._color
+        self.set_color(color)  # termine d'abord le geste en cours
+        self._show()  # remet aussi en forme un code inchangé ou incomplet
+        if color != before:
+            self._before = before
+            self._announce()
+            self.settle()

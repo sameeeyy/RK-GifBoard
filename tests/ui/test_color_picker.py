@@ -128,15 +128,115 @@ def test_arrows_move_the_square_and_the_bar(bench, picker, modifier, steps):
     bench.qtbot.keyClick(picker.square, Qt.Key.Key_Right, modifier)
     bench.qtbot.keyClick(picker.hue, Qt.Key.Key_Down, modifier)
     assert picker.color() == pytest.approx((255, 255 * steps / 60, 0), abs=0.6)
-    assert bench.edited == bench.settled and len(bench.settled) == 5
+    assert len(bench.edited) == 5 and bench.settled == []
 
 
-def test_a_held_arrow_settles_once(bench, picker):
-    picker.set_color((255, 0, 0))
+def test_successive_arrow_taps_settle_once_after_a_pause(bench, picker):
+    picker.set_color(BLUE)
     for _ in range(5):
-        bench.qtbot.keyPress(picker.square, Qt.Key.Key_Down)
+        bench.qtbot.keyClick(picker.square, Qt.Key.Key_Down)
+        bench.qtbot.keyClick(picker.hue, Qt.Key.Key_Down)
+    bench.qtbot.wait(500)
+    bench.qtbot.keyClick(picker.square, Qt.Key.Key_Down)
+    bench.qtbot.wait(500)
+    assert len(bench.edited) == 11 and bench.settled == []
+    bench.qtbot.waitUntil(lambda: bench.settled != [], timeout=1500)
+    bench.qtbot.wait(900)
+    assert bench.settled == [picker.color()]
+
+
+def test_a_held_arrow_does_not_settle(bench, picker):
+    picker.set_color(BLUE)
+    bench.qtbot.keyClick(picker.square, Qt.Key.Key_Down)
+    bench.qtbot.keyPress(picker.square, Qt.Key.Key_Down)
+    bench.qtbot.keyPress(picker.square, Qt.Key.Key_Left)
+    bench.qtbot.keyRelease(picker.square, Qt.Key.Key_Left)
+    bench.qtbot.wait(1000)
+    assert bench.settled == []
     bench.qtbot.keyRelease(picker.square, Qt.Key.Key_Down)
-    assert len(bench.edited) == 5 and bench.settled == [picker.color()]
+    bench.qtbot.waitUntil(lambda: bench.settled == [picker.color()], timeout=1500)
+
+
+def leave_the_square(bench):
+    QApplication.sendEvent(bench.picker.square, QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.TabFocusReason))
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        leave_the_square,
+        lambda bench: bench.picker.hide(),
+        lambda bench: bench.qtbot.mousePress(bench.picker.square, LEFT, pos=bench.at(0.5, 0.5)),
+        lambda bench: bench.picker.set_color((1, 2, 3)),
+        lambda bench: bench.picker.set_color(bench.picker.color()),  # autre pastille de la même couleur
+    ],
+    ids=["focus", "hidden", "mouse", "retargeted", "same colour"],
+)
+def test_pending_taps_settle_at_once(bench, picker, end):
+    picker.set_color(BLUE)
+    bench.qtbot.keyClick(picker.square, Qt.Key.Key_Down)
+    tapped = picker.color()
+    end(bench)
+    assert bench.settled == [tapped]
+    bench.qtbot.wait(900)
+    assert bench.settled == [tapped]
+
+
+def test_code_and_recent_colour_settle_the_pending_taps_first(bench, picker):
+    picker.set_color(BLUE)
+    picker.set_recent([(1, 2, 3)])
+    bench.qtbot.keyClick(picker.square, Qt.Key.Key_Down)
+    first = picker.color()
+    picker.recent_buttons[0].click()
+    bench.qtbot.keyClick(picker.square, Qt.Key.Key_Up)
+    second = picker.color()
+    bench.type_code("#12ab34")
+    bench.qtbot.keyClick(picker.code, Qt.Key.Key_Return)
+    assert bench.settled == [first, (1, 2, 3), second, (18, 171, 52)]
+
+
+def test_taps_go_on_from_the_square_to_the_bar(bench, picker):
+    with bench.qtbot.waitActive(picker):
+        picker.activateWindow()
+    picker.set_color(BLUE)
+    picker.square.setFocus()
+    bench.qtbot.keyPress(picker.square, Qt.Key.Key_Down)  # relâchée une fois sur la barre
+    picker.hue.setFocus()
+    assert bench.settled == []
+    bench.qtbot.waitUntil(lambda: bench.settled == [picker.color()], timeout=1500)
+    bench.qtbot.keyClick(picker.hue, Qt.Key.Key_Down)
+    picker.code.setFocus()
+    assert len(bench.settled) == 2
+
+
+def test_a_gesture_that_changes_nothing_does_not_settle(bench, picker):
+    picker.set_color((255, 255, 255))
+    picker.set_recent([(255, 255, 255)])
+    bench.qtbot.mouseClick(picker.hue, LEFT, pos=QPoint(10, 60))
+    bench.qtbot.keyClick(picker.square, Qt.Key.Key_Up)
+    leave_the_square(bench)
+    bench.drag((0.5, 0.5), (0, 0.01))  # pas (0, 0), que Qt remplace par le centre
+    assert len(bench.edited) == 2
+    picker.recent_buttons[0].click()
+    bench.type_code("ffffff")
+    bench.qtbot.keyClick(picker.code, Qt.Key.Key_Return)
+    assert bench.settled == [] and picker.color() == (255, 255, 255)
+
+
+def test_recent_colour_under_the_mouse_is_the_one_taken(bench, picker):
+    """Terminer les frappes en attente décale les récentes ; le clic garde la couleur sur laquelle il a commencé."""
+    with bench.qtbot.waitActive(picker):
+        picker.activateWindow()
+    picker.set_color(BLUE)
+    old = [(1, 2, 3), (4, 5, 6)]
+    picker.set_recent(old)
+    picker.settled.connect(lambda color: picker.set_recent([color, *old]))
+    picker.square.setFocus()
+    bench.qtbot.keyClick(picker.square, Qt.Key.Key_Down)
+    bench.qtbot.mousePress(picker.recent_buttons[1], LEFT)
+    bench.qtbot.wait(900)
+    bench.qtbot.mouseRelease(picker.recent_buttons[1], LEFT)
+    assert picker.color() == (4, 5, 6)
 
 
 def test_only_the_left_button_edits(bench, picker):
