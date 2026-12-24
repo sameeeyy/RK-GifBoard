@@ -25,7 +25,9 @@ modernisation passe par le contenu affiché dans l'écran d'animation.
 ## Hors périmètre
 
 - Firmware, `Update.exe`, bootloader : aucune fonction, aucun code.
-- Touches, macros, éclairage : restent dans le logiciel RK. Évolution possible plus tard.
+- Touches et macros : restent dans le logiciel RK. Évolution possible plus tard.
+- Éclairage : hors périmètre au départ, ajouté le 2026-12-24 sous forme d'animations en direct, voir
+  [conception-eclairage.md](conception-eclairage.md). Les éclairages enregistrés dans le clavier restent au logiciel RK.
 - Affichage en direct (CPU, musique) : voir « Usure ».
 - Envoi sans fil : le récepteur n'expose pas le canal de 520 octets utilisé pour les images.
 
@@ -98,6 +100,9 @@ La boucle `run` du prototype ne doit pas être utilisée telle quelle.
 
 ## Usure
 
+Cette partie concerne l'écran. L'éclairage en direct n'enregistre rien, voir
+[conception-eclairage.md](conception-eclairage.md).
+
 Le logiciel RK nomme l'opération « BurnScreen » et rien ne montre un tampon d'affichage temporaire. On suppose donc que
 chaque envoi écrit dans une mémoire flash, à durée de vie limitée. Règles :
 
@@ -138,7 +143,8 @@ chaque envoi écrit dans une mémoire flash, à durée de vie limitée. Règles 
 ## Sécurité
 
 - Liste blanche : PID `0241` et forme exacte de la collection. Autre version que `7017` : avertir et demander.
-- Seules les commandes `0B`, `0C` et `0D` peuvent être construites. Le transport refuse tout autre octet de commande et
+- Seules les commandes `08` (éclairage en direct, voir [conception-eclairage.md](conception-eclairage.md)), `0B`,
+  `0C` et `0D` peuvent être construites. Le transport refuse tout autre octet de commande et
   tout autre identifiant de rapport, en particulier le rapport `05`.
 - Refuser l'envoi si `DeviceDriver.exe` est ouvert : deux programmes ne doivent pas écrire en même temps.
 - Mode simulation par défaut pendant le développement ; l'envoi réel demande une action explicite.

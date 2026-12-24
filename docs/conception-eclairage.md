@@ -19,7 +19,10 @@ des effets qu'il n'a pas. L'utilisateur l'a demandé après la réussite de la p
 
 ## Hors périmètre
 
-- **Version 2 :** réaction aux touches frappées, musique.
+- **Version 2, juste après l'essai de la version 1 :** effet réactif, des ondes autour des touches frappées. Décidé par
+  l'utilisateur le 2026-12-24. Règles : une touche sert seulement à placer l'onde, puis est oubliée ; rien ne va sur
+  le disque, dans le journal ou sur le réseau ; l'écoute n'est active que pendant qu'un effet réactif est allumé.
+- **Version 2, ensuite :** musique.
 - **Après la version 1, proposé et non validé :** enregistrer un éclairage dans le clavier, voir « Sans fil ».
 - **Version 3 :** superposition d'effets, peinture touche par touche, couleurs assorties à l'écran.
 - Modifier les effets ou réglages enregistrés dans le clavier (commandes `04`, `06` et `0A` du logiciel RK).
@@ -54,7 +57,7 @@ Même collection HID que l'écran : `FF02:0002`, rapport Feature de 520 octets, 
 | Position d'Échap, Espace et Entrée du pavé numérique | bonne |
 | Arrêt des envois | l'éclairage habituel revient seul après quelques secondes |
 
-**Reste à confirmer avant de coder l'interface :** la frappe reste normale pendant l'animation.
+**Reste à confirmer :** la frappe reste normale pendant l'animation. L'interface a été codée sans cette vérification.
 
 Usure : ces images passent très probablement par la mémoire vive, car le logiciel RK en envoie en continu. C'est une
 déduction, pas une observation.
@@ -103,7 +106,8 @@ personnalisé actuel, s'il existe, serait remplacé.
 - « Allumer » démarre l'envoi. Si c'est impossible, la raison est écrite à côté (câble, logiciel RK ouvert…).
 - Un réglage qui ne sert pas à l'effet choisi est grisé.
 - Couleurs : 1 à 4 par effet, avec un bouton pour revenir à celles d'origine.
-- La barre du bas (« Envoyer au clavier ») est masquée sur cette page, sauf pendant un envoi de GIF.
+- La barre du bas (« Envoyer au clavier ») est masquée sur cette page, sauf pendant un envoi de GIF et pour en montrer
+  le résultat.
 - Textes en français, style visuel actuel de l'application.
 
 ### Fermeture et arrière-plan
@@ -143,10 +147,13 @@ personnalisé actuel, s'il existe, serait remplacé.
 | `protocol/packets.py` | construit le paquet `08`, fonction pure |
 | `lighting/layout.py` | les 99 touches : rectangle, numéro de LED, position |
 | `lighting/effects/` | un fichier par effet : un instant, les touches et les réglages donnent une couleur par touche |
+| `lighting/settings.py` | réglages vérifiés, temps de l'animation et calcul d'une image |
 | `lighting/engine.py` | fil d'envoi : rythme, pause, reprise, états |
 | `lighting/store.py` | réglages et préréglages |
 | `ui/lighting_panel.py`, `ui/keyboard_view.py` | page et clavier dessiné |
+| `ui/lighting_controller.py` | lien entre l'interface et le moteur |
 | `ui/tray.py` | icône près de l'horloge |
+| `ui/single_window.py` | un second lancement rouvre la fenêtre existante |
 
 - Les effets ne connaissent ni le clavier USB ni l'interface. Pour un même instant, ils donnent toujours le même résultat.
 - La table des touches est écrite dans le projet : l'application ne dépend pas de l'installation du logiciel RK.
@@ -185,3 +192,14 @@ personnalisé actuel, s'il existe, serait remplacé.
 
 Formules exactes des effets, couleurs d'origine, dessin des touches, correction de luminosité des LED et format interne
 de `lighting.json`.
+
+## Décisions prises pendant la réalisation
+
+- **Clignotement touche par touche :** à la vitesse maximale, au plus 25 % des touches clignotent plus de 3 fois dans
+  une même seconde. La limite sur tout le clavier ne suffisait pas : le feu clignotait fort avec des couleurs contrastées.
+- **Couleurs et direction :** gardées pour chaque effet, y compris sur le disque. Vitesse et luminosité sont communes.
+- **Résultat d'un envoi :** montré aussi sur la page Éclairage, et par une bulle de l'icône quand la fenêtre est cachée
+  ou réduite, pour qu'un échec ne passe pas inaperçu.
+- **Une seule fenêtre :** les noms réservés dans Windows sont propres à chaque utilisateur, pour que deux personnes
+  connectées ne se gênent pas.
+- **Pluie :** elle tombe vers le bas au départ.

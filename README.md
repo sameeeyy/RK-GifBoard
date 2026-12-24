@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/sameeeyy/RK-GifBoard/actions/workflows/ci.yml/badge.svg)](https://github.com/sameeeyy/RK-GifBoard/actions/workflows/ci.yml)
 
-Create images and animations and send them to the screen of the **Royal Kludge RK S98** keyboard (French version, connected by USB).
+Create images and animations for the screen of the **Royal Kludge RK S98** keyboard, and animate the lights under its keys (French version, connected by USB).
 
-RK GifBoard replaces the screen part of the RK software. Keys, macros and lighting stay in the RK software.
+RK GifBoard replaces the screen part of the RK software and adds its own light animations. Keys, macros and the lighting settings saved in the keyboard stay in the RK software.
 
 This is an independent project, not affiliated with Royal Kludge. The application's interface is in French.
 
@@ -34,14 +34,46 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 
 This creates `dist\RK GifBoard\RK GifBoard.exe`. The program needs the whole `RK GifBoard` folder: if you move it, move the entire folder. `packaging\make_release.py` then gathers the licenses and creates the ZIP file.
 
-## Use
+## Send an animation to the screen
 
 1. Connect the keyboard with its USB cable and close the RK software.
 2. Open an image, a GIF or a video, or choose a theme.
 3. Adjust the framing, the start and end, the text and the colours.
 4. Click "Envoyer au clavier" (Send to keyboard) and leave the cable connected until the end.
 
-Nothing is sent to the keyboard unless you click.
+Nothing is sent to the screen unless you click.
+
+## Animate the key lights
+
+1. Connect the keyboard with its USB cable and close the RK software. The lights cannot be animated wirelessly.
+2. Open the **Éclairage** (Lighting) page. The drawing of the keyboard shows the animation, even without a keyboard or with the light off.
+3. Choose one of the six effects and adjust it.
+4. Turn on **Allumer** (Turn on). If the light cannot start, the reason is written next to the switch, and the animation starts by itself once the problem is solved.
+
+| Effect | What you see |
+|---|---|
+| Aurore (Aurora) | wide, waving curtains of light |
+| Vagues (Waves) | bright crests separated by dark troughs |
+| Pluie (Rain) | separate drops with a fading trail |
+| Feu (Fire) | flames rising from the bottom row |
+| Plasma | blobs of colour that change shape and mix |
+| Respiration (Breathing) | the whole keyboard slowly fading in and out |
+
+**Settings:** one to four colours, speed, brightness, and direction for Aurora, Waves and Rain. Each effect remembers its own colours and direction. "Couleurs d'origine" (Original colours) brings back the colours it started with.
+
+**Presets:** "Enregistrer" (Save) keeps the effect and all its settings under a name, so you can choose it again later. "Supprimer" (Delete) removes the chosen preset, without asking. Tick "Rallumer à l'ouverture de l'application" (Turn on again when the application opens) to start the light as soon as you open the program. It is not ticked at first.
+
+### Keep the application running
+
+RK GifBoard draws the animation itself, so **it must stay open**.
+
+- If you close the window while the light is on, the program keeps running and its icon stays near the clock, sometimes behind the small arrow. With the light off, closing the window quits.
+- **To reopen it:** click the icon, or start RK GifBoard again.
+- **To turn the light off or quit:** right-click the icon. "Quitter" means Quit.
+
+The animation pauses while something is sent to the screen or while the clock is set, then continues by itself. It also waits while the RK software is open, the cable is unplugged or the computer sleeps.
+
+Nothing is saved in the keyboard: a few seconds after you turn the light off or quit, the keyboard's usual lighting comes back.
 
 ## Pages
 
@@ -49,8 +81,11 @@ Nothing is sent to the keyboard unless you click.
 - **Thèmes** (Themes): four animations with colours and text you can choose.
 - **GIF en ligne** (Online GIFs): search GIPHY or KLIPY. You need a free key: create it on their website, then paste it into the settings. It is stored in Windows Credential Manager.
 - **Bibliothèque** (Library): your saved animations, ready to reopen. Online GIFs are saved as links, because the services do not allow keeping a copy.
+- **Éclairage** (Lighting): animates the key lights, as described above.
 
 ## Keyboard limits
+
+### Screen
 
 | Limit | Value |
 |---|---|
@@ -66,9 +101,17 @@ Nothing is sent to the keyboard unless you click.
 - The risk is low, but not zero. RK GifBoard never touches the firmware.
 - What the screen shows after a cancelled send is not known yet.
 
+### Key lights
+
+- USB cable only, and only while RK GifBoard is running and the RK software is closed.
+- Only the keyboard version tried so far (7017) is animated.
+- The lights do not react to your typing or to music.
+- RK GifBoard does not start with Windows: open it yourself.
+- Whether typing stays completely normal during an animation has not been checked yet.
+
 ## Where is my data?
 
-In `%LOCALAPPDATA%\RK GifBoard`: library, settings, send counter and error log. The search key is never written there.
+In `%LOCALAPPDATA%\RK GifBoard`: library, settings, lighting settings and presets, send counter and error log. The search key is never written there.
 
 The program used to be called RK Studio. On first launch, RK GifBoard copies the data from `%LOCALAPPDATA%\RK Studio` and finds your key. The old folder is not changed: you can delete it afterwards.
 
@@ -95,14 +138,15 @@ After installing from source:
 | Folder | Contents |
 |---|---|
 | `rk_gifboard/protocol` | packets, USB connection and sending to the keyboard |
+| `rk_gifboard/lighting` | key layout, light effects, animation engine and presets |
 | `rk_gifboard/media` | opening and converting images and videos |
 | `rk_gifboard/themes` | built-in animations |
 | `rk_gifboard/providers` | GIPHY and KLIPY search |
 | `rk_gifboard/library` | animations saved on disk |
-| `rk_gifboard/ui` | window and pages |
+| `rk_gifboard/ui` | window, pages and the icon near the clock |
 | `tests` | tests, organised like the code |
 | `packaging` | icon and Windows program build |
-| `docs` | [design and protocol](docs/conception.md) (in French), [implementation plan](docs/plan-de-realisation.md) |
+| `docs` | [design and protocol](docs/conception.md) (in French), [implementation plan](docs/plan-de-realisation.md), [lighting design](docs/conception-eclairage.md) and [lighting plan](docs/plan-eclairage.md) |
 
 ## License
 
