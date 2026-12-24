@@ -76,6 +76,20 @@ def test_all_dark_packet():
     assert live_packets({0: (0, 0, 0), 7: (0, 0, 0)}, 6) == expected
 
 
+def test_waves_over_a_whole_ground_fit_in_an_image():
+    ground = {led: (2 * led, 255 - led, 37 * led % 256) for led in range(126)}
+    waves = {led: (255 - led, 2 * led, 91 * led % 256) if led % 2 else color for led, color in ground.items()}
+    data = data_of(live_packets(waves, 25, ground=ground))
+    assert len(data) <= 200
+    assert groups_of(data).keys() == set(range(126))
+
+
+def test_a_dark_wave_puts_keys_out():
+    ground = dict.fromkeys(range(5), WHITE)
+    packets = live_packets({**ground, 2: (0, 0, 0)}, 6, ground=ground)
+    assert groups_of(data_of(packets)) == dict.fromkeys((0, 1, 3, 4), WHITE)
+
+
 def lit_keys(colors):
     return groups_of(data_of(live_packets(colors, 6))).keys()
 

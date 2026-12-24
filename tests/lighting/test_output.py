@@ -5,7 +5,7 @@ from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.layout import KEYS
 from rk_gifboard.lighting.output import WiredOutput, WirelessOutput, open_output
 from rk_gifboard.lighting.reactive import Hit
-from rk_gifboard.lighting.settings import REACTIVE, Layer, LightSettings, render
+from rk_gifboard.lighting.settings import PAINTED, REACTIVE, Layer, LightSettings, render
 from rk_gifboard.protocol.discovery import KNOWN_VERSION, PID_WIRED, PID_WIRELESS, DeviceInfo
 from rk_gifboard.protocol.packets import lighting_packet
 from rk_gifboard.protocol.transport import DeviceGone, LatestTransport
@@ -62,13 +62,18 @@ def receiver():
     return Receiver()
 
 
-def lit_keys(packets):
+def sent_colors(packets):
     data = b"".join(packet[5 : 5 + (packet[4] & 15)] for packet in packets)
-    keys = set()
+    colors = {}
     while data:
-        keys |= set(data[4 : 4 + data[3]])
-        data = data[4 + data[3] :]
-    return keys
+        green, red, blue, count = data[:4]
+        colors |= dict.fromkeys(data[4 : 4 + count], (red, green, blue))
+        data = data[4 + count :]
+    return colors
+
+
+def lit_keys(packets):
+    return set(sent_colors(packets))
 
 
 @pytest.mark.parametrize("ground", ["aurora", "plasma"])
@@ -79,12 +84,41 @@ def test_a_strike_never_puts_out_a_dim_ground(receiver, ground, dim):
 
     def keys(hits):
         image = {key.led: color for key, color in zip(KEYS, render(settings, 1.0, hits), strict=True)}
-        return {led for led, color in image.items() if any(color)}, lit_keys(live_packets(image, 6, settings.faint))
+        lit = lit_keys(live_packets(image, 6, settings.faint, under if hits else None))
+        return {led for led, color in image.items() if any(color)}, lit
 
+    under = {key.led: color for key, color in zip(KEYS, render(settings, 1.0), strict=True)}
     wanted, alone = keys(())
     assert alone == wanted
     _, struck = keys([Hit(40, 0.7, 0)])
     assert struck >= alone
+
+
+@pytest.mark.parametrize("ground", [*EFFECTS, PAINTED])
+def test_a_wave_changes_no_key_before_reaching_it(ground):
+    painted = ground == PAINTED
+    settings = LightSettings(
+        REACTIVE,
+        ((0, 230, 255), (150, 60, 255), (255, 50, 150)),
+        ground=Layer(ground, ((255, 0, 0),) if painted else EFFECTS[ground].colors, "right"),
+        keys=tuple(MANY.values()) if painted else (),
+    )
+
+    def image(hits=()):
+        return {key.led: color for key, color in zip(KEYS, render(settings, 5.0, hits), strict=True)}
+
+    under = image()
+    alone = sent_colors(live_packets(under, 6, settings.faint))
+    changed = 0
+    for age in (0.05, 0.1, 0.2, 0.4, 0.8, 1.2):
+        struck = image([Hit(40, 5.0 - age, 0), Hit(70, 5.0 - age / 2, 1)])
+        sent = sent_colors(live_packets(struck, 6, settings.faint, under))
+        for led, color in struck.items():
+            if color == under[led]:
+                assert sent.get(led) == alone.get(led)
+        changed += sent != alone
+        assert sent.get(KEYS[70].led) != alone.get(KEYS[70].led)  # l'onde, elle, se voit
+    assert changed == 6
 
 
 def test_rain_still_leaves_its_dark_keys_out():
@@ -199,7 +233,7 @@ def test_an_unchanged_drawing_is_not_recomputed(receiver, monkeypatch):
     receiver.shown(FEW, still=False)
     receiver.shown(dict(FEW), still=False)
     receiver.shown(MANY)
-    assert [most for _, most, _ in computed] == [25, 6, 6]
+    assert [most for _, most, *_ in computed] == [25, 6, 6]
 
 
 # --- Le clavier est-il toujours lÃ  ? ---

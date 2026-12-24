@@ -11,7 +11,7 @@ from rk_gifboard.lighting.engine import LightingEngine
 from rk_gifboard.lighting.layout import KEYS
 from rk_gifboard.lighting.output import WiredOutput, open_output
 from rk_gifboard.lighting.reactive import Ripples
-from rk_gifboard.lighting.settings import PAINTED, REACTIVE, LightSettings, Phase, render
+from rk_gifboard.lighting.settings import PAINTED, REACTIVE, Layer, LightSettings, Phase, render
 from rk_gifboard.protocol.discovery import KNOWN_VERSION, PID_WIRED, PID_WIRELESS, DeviceInfo, Selection
 from rk_gifboard.protocol.packets import lighting_packet
 from rk_gifboard.protocol.transport import DeviceGone, LatestTransport
@@ -68,6 +68,7 @@ class Receiver:
     def __init__(self, bench):
         self.bench = bench
         self.images = []  # couleurs, dessin fixe ou non
+        self.grounds = []  # l'image sans ses ondes, si elle est donnée
         self.closes = 0
 
     @property
@@ -78,11 +79,12 @@ class Receiver:
     def closed(self):
         return self.closes > 0
 
-    def show(self, colors, still, faint=255):
+    def show(self, colors, still, faint=255, ground=None):
         assert not self.closed, "envoi après la fermeture"
         self.bench.on_send(self)
         with self.bench.changed:
             self.images.append((dict(colors), still))
+            self.grounds.append(ground)
             self.bench.changed.notify_all()
         return True
 
@@ -704,6 +706,17 @@ def test_waits_for_the_wireless_keyboard_then_starts_alone(wireless, error, stat
     assert wireless.states == [SEARCHING, state, WIRELESS]  # sans clignoter à chaque essai
 
 
+def test_the_ground_is_given_apart_only_under_waves(wireless):
+    settings = LightSettings(REACTIVE, ((255, 0, 0),), ground=Layer("aurora", ((0, 0, 255),), "right"))
+    wireless.engine.start(settings)
+    wireless.until_images()
+    receiver = wireless.keyboards[0]
+    assert receiver.grounds[0] is None
+    wireless.ripples.hit(40)
+    wireless.until(lambda: receiver.grounds[-1] is not None)
+    assert receiver.grounds[-1] == receiver.images[0][0] != receiver.images[-1][0]
+
+
 def test_a_keyboard_switched_off_later_is_noticed(wireless):
     """La sortie s'en aperçoit entre deux images : le moteur ferme, l'annonce et réessaie seul."""
 
@@ -1011,7 +1024,7 @@ def test_an_abandoned_first_image_is_not_announced(wireless):
 
     def abandoning(output):
         if output.wireless:
-            output.show = lambda colors, still, faint: show(output, colors, still, faint) and not wireless.interrupted()
+            output.show = lambda *image: show(output, *image) and not wireless.interrupted()
         return output
 
     wireless.engine.start(WAVES)
@@ -1057,7 +1070,7 @@ def test_wireless_rhythm(monkeypatch, packets, period):
     now, begun = [1000.0], []
 
     class Paced(Receiver):
-        def show(self, colors, still, faint=255):
+        def show(self, colors, still, faint=255, ground=None):
             begun.append(now[0] - 1000)
             now[0] += packets * 0.013
             return True

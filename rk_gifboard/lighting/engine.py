@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from threading import Condition, Thread
 
+from ..media.animation import Color
 from ..protocol.discovery import PID_WIRELESS, Selection
 from ..protocol.transport import DeviceGone
 from ..protocol.wireless import KeyboardAsleep, NotAnS98
@@ -50,6 +51,10 @@ def _refusal(error: DeviceGone) -> State:
 
 def _by_receiver(selection: Selection) -> bool:
     return selection.device is not None and selection.device.pid == PID_WIRELESS
+
+
+def _by_led(colors: list[Color]) -> dict[int, Color]:
+    return {key.led: color for key, color in zip(KEYS, colors, strict=True)}
 
 
 class LightingEngine:
@@ -311,10 +316,12 @@ class LightingEngine:
             return
         if wireless:
             self._look_for_cable()
-        colors = render(settings, self._phase.now(), self._ripples.current())
+        phase, hits = self._phase.now(), self._ripples.current()
+        image = _by_led(render(settings, phase, hits))
+        # Sans fil, les couleurs sont réduites : le fond l'est à part, pour ne pas changer avant l'arrivée d'une onde.
+        ground = _by_led(render(settings, phase)) if wireless and hits and settings.ground else None
         try:
-            image = {key.led: color for key, color in zip(KEYS, colors, strict=True)}
-            shown = self._output.show(image, settings.still, settings.faint)
+            shown = self._output.show(image, settings.still, settings.faint, ground)
         except DeviceGone as error:
             self._close_output()
             self._retry_later(_refusal(error))

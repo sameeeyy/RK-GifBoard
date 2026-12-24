@@ -88,8 +88,8 @@ normale ensuite.
   branché.
 - Avant toute couleur, le programme vérifie que le clavier répond et que c'est un S98. La version `7017` n'est exigée
   que par câble : par le récepteur, elle n'est pas lue.
-- 6 couleurs au plus par image animée, 25 pour un dessin fixe (limite de 200 octets). Les touches presque noires,
-  comparées à la plus vive de l'image, sont éteintes, ce qui allège l'envoi.
+- 6 couleurs au plus par image animée (et 6 de plus pour les ondes sur un fond), 25 pour un dessin fixe (limite de
+  200 octets). Les touches presque noires, comparées à la plus vive de l'image, sont éteintes, ce qui allège l'envoi.
 - Une image inchangée n'est renvoyée que toutes les 0,5 s, pour ménager la batterie.
 - Après 5 minutes sans toucher au PC, l'éclairage sans fil s'arrête et reprend à la première action. Windows ne donne
   pour cela qu'une durée, jamais les touches.
@@ -147,6 +147,10 @@ et ses états et ne connaît pas les paquets.
 - **Luminosité du fond :** demandée après l'essai, séparée de celle des ondes et gardée dans les préréglages. Un fichier
   plus ancien donne au fond la luminosité des ondes, comme avant. Les ondes ont aussi leur propre luminosité, distincte de
   celle des autres effets. Sans câble, une onde vive n'éteint pas un fond faible.
+- **Fond et ondes sans fil :** l'utilisateur a vu des touches changer de couleur avant l'arrivée de l'onde. Les 6 couleurs
+  étaient choisies sur toute l'image : une onde en prenait au fond, qui changeait partout (sur l'aurore, 630 touches non
+  atteintes sur 632). Le fond est maintenant réduit à part, comme s'il était seul, et les ondes ont 6 couleurs à elles.
+  Une image passe de 9 à 11 paquets au plus pendant une onde. Vérifié par le calcul, pas encore sur le clavier.
 - **Départ d'une onde :** seule la touche frappée s'allume aussitôt ; les autres montent en 0,3 s à vitesse normale.
 - **Ouverture du récepteur :** 3 s au plus, abandonnée dès qu'un envoi, un arrêt ou un câble l'attend.
 - **Clavier toujours là :** la question `07` est posée sur le récepteur ouvert, toutes les 10 s, et la réponse lue entre
