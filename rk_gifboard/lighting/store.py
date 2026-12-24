@@ -3,16 +3,18 @@
 import json
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..media.animation import Color
 from .effects import EFFECTS
-from .settings import LightSettings
+from .settings import LightSettings, checked_color
 
 log = logging.getLogger(__name__)
 
 _NAME_LENGTH = 40
+MAX_RECENT = 10
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,15 @@ class LightingState:
     restore: bool  # rallumer à l'ouverture de l'application
     tray_explained: bool  # l'explication de l'icône a déjà été montrée
     looks: dict[str, Look] = field(default_factory=dict)  # par effet, seulement ceux déjà utilisés
+    recent: tuple[Color, ...] = ()  # couleurs choisies, la plus récente d'abord
+
+    def remember(self, color: Color) -> None:
+        self.recent = _newest((color, *self.recent))
+
+
+def _newest(colors: Iterable[Color]) -> tuple[Color, ...]:
+    """Chaque couleur une seule fois, à sa première place."""
+    return tuple(dict.fromkeys(colors))[:MAX_RECENT]
 
 
 def clean_name(text: str) -> str:
@@ -61,6 +72,7 @@ class LightingStore:
             restore=data.get("restore") is True,
             tray_explained=data.get("tray_explained") is True,
             looks=looks,
+            recent=_recent(data.get("recent")),
         )
 
     def save(self, state: LightingState) -> None:
@@ -108,3 +120,15 @@ def _presets(data: object) -> dict[str, LightSettings]:
         if settings and name.encode(errors="ignore").decode() == name != "":
             presets[name] = settings
     return presets
+
+
+def _recent(data: object) -> tuple[Color, ...]:
+    if not isinstance(data, list):
+        return ()
+    colors = []
+    for value in data:
+        try:
+            colors.append(checked_color(value))
+        except ValueError:
+            continue
+    return _newest(colors)

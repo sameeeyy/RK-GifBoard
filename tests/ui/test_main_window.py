@@ -70,7 +70,7 @@ class Bench:
         self.transport, self.opened, self.answer, self.questions = FakeTransport(), [], True, []
         self.name = ""
         self.history = UploadHistory(tmp_path / "history.json")
-        self.folder, self.lights, self.color = tmp_path, [], None
+        self.folder, self.lights = tmp_path, []
         self.light_store = LightingStore(tmp_path / "lighting.json")
         self.open_window()
 
@@ -94,7 +94,6 @@ class Bench:
             self.light_store,
             confirm=self.confirm,
             ask_name=lambda suggested: self.name or suggested,
-            choose_color=lambda color: self.color,
             tray=self.tray,
         )
         self.window.closed.connect(self.on_closed)
@@ -524,12 +523,10 @@ def test_settings_reach_the_lit_keyboard(bench):
     assert len(bench.lights) == 1
 
 
-def test_page_dialogs_come_from_the_window(bench):
+def test_preset_name_is_asked_by_the_window(bench):
     panel = bench.window.lighting_panel
-    bench.name, bench.color = "Mon aurore", (1, 2, 3)
-    panel.color_buttons[0].click()
+    bench.name = "Mon aurore"
     panel.save_button.click()
-    assert panel.settings().colors[0] == (1, 2, 3)
     assert list(panel.state.presets) == ["Mon aurore"]
 
 

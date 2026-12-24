@@ -24,7 +24,7 @@ class LightSettings:
             raise ValueError(f"effet inconnu : {self.effect}")
         if not isinstance(self.colors, tuple | list) or not 1 <= len(self.colors) <= 4:
             raise ValueError(f"il faut 1 à 4 couleurs : {self.colors!r}")
-        object.__setattr__(self, "colors", tuple(_checked_color(color) for color in self.colors))
+        object.__setattr__(self, "colors", tuple(checked_color(color) for color in self.colors))
         _check_speed(self.speed)
         if self.direction not in PATHS:
             raise ValueError(f"direction inconnue : {self.direction}")
@@ -32,7 +32,8 @@ class LightSettings:
             raise ValueError(f"luminosité hors limites : {self.brightness}")
 
 
-def _checked_color(color: object) -> Color:
+def checked_color(color: object) -> Color:
+    """ValueError si ce n'est pas une couleur, même lue dans un fichier abîmé."""
     valid = isinstance(color, tuple | list) and len(color) == 3
     if not valid or not all(type(value) is int and 0 <= value <= 255 for value in color):
         raise ValueError(f"couleur incorrecte : {color!r}")

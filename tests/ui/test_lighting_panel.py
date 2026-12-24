@@ -2,14 +2,15 @@ from dataclasses import replace
 from typing import get_args
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractButton, QComboBox, QMainWindow, QSlider, QWidget
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit, QMainWindow, QSlider, QWidget
 
 from rk_gifboard import messages
 from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.layout import KEYS
+from rk_gifboard.lighting.palettes import PALETTES
 from rk_gifboard.lighting.settings import LightSettings, Phase, render
-from rk_gifboard.lighting.store import LightingState, LightingStore, Look
+from rk_gifboard.lighting.store import MAX_RECENT, LightingState, LightingStore, Look
 from rk_gifboard.protocol.discovery import Status
 from rk_gifboard.ui import style
 from rk_gifboard.ui.keyboard_view import KeyboardView
@@ -19,7 +20,7 @@ RED, BLUE, WHITE = (255, 0, 0), (0, 0, 255), (255, 255, 255)
 
 
 class Bench:
-    """La page, son fichier et les réponses données aux deux boîtes de dialogue."""
+    """La page, son fichier et les réponses données aux boîtes de dialogue."""
 
     def __init__(self, qtbot, folder):
         self.qtbot = qtbot
@@ -28,15 +29,13 @@ class Bench:
         self.time = 0.0
         self.name = ""
         self.suggested = []
-        self.color = None
-        self.proposed = []
         self.answer = False
         self.questions = []
         self.open()
 
     def open(self):
         self.phase = Phase(lambda: self.time)
-        self.panel = LightingPanel(self.store, self.phase, self.ask_name, self.choose_color, self.confirm)
+        self.panel = LightingPanel(self.store, self.phase, self.ask_name, self.confirm)
         self.switched, self.changed = [], []
         self.panel.switched.connect(self.switched.append)
         self.panel.changed.connect(self.changed.append)
@@ -47,13 +46,18 @@ class Bench:
         self.suggested.append(suggested)
         return self.name
 
-    def choose_color(self, color):
-        self.proposed.append(color)
-        return self.color
-
     def confirm(self, title, text):
         self.questions.append(text)
         return self.answer
+
+    def edit(self, color, swatch=None):
+        """Tape une couleur dans le sélecteur, après avoir choisi une pastille s'il le faut."""
+        if swatch is not None:
+            self.panel.color_buttons[swatch].click()
+        code = self.panel.picker.code
+        code.selectAll()
+        self.qtbot.keyClicks(code, "#{:02x}{:02x}{:02x}".format(*color))
+        self.qtbot.keyClick(code, Qt.Key.Key_Return)
 
     def pick(self, name):
         """Choisit un préréglage dans la liste, comme à la souris."""
@@ -89,6 +93,13 @@ def shown_swatches(panel):
     return [button for button in panel.color_buttons if not button.isHidden()]
 
 
+def selected(panel):
+    """La seule pastille marquée comme choisie."""
+    (index,) = [i for i, button in enumerate(panel.color_buttons) if button.isChecked()]
+    assert not panel.color_buttons[index].isHidden()
+    return index
+
+
 # --- Effets, couleurs et direction ---
 
 
@@ -100,8 +111,7 @@ def test_defaults(panel):
 
 def test_each_effect_keeps_its_own_colors(bench, panel):
     panel.effect_buttons["waves"].click()
-    bench.color = RED
-    panel.color_buttons[0].click()
+    bench.edit(RED, swatch=0)
     panel.direction_buttons["up"].click()
     waves = panel.settings()
     assert waves.colors == (RED, *EFFECTS["waves"].colors[1:])
@@ -127,9 +137,9 @@ def test_direction_is_disabled_when_unused(panel):
 
 
 def test_color_count_stays_between_1_and_4(bench, panel):
-    bench.color = WHITE
+    panel.color_buttons[1].click()
     panel.add_button.click()
-    assert panel.settings().colors == (*EFFECTS["aurora"].colors, WHITE)
+    assert panel.settings().colors == (*EFFECTS["aurora"].colors, EFFECTS["aurora"].colors[1])
     assert not panel.add_button.isEnabled() and len(shown_swatches(panel)) == 4
     panel.add_button.click()
     assert len(panel.settings().colors) == 4
@@ -141,17 +151,103 @@ def test_color_count_stays_between_1_and_4(bench, panel):
     assert panel.settings().colors == EFFECTS["aurora"].colors[:1]
 
 
-def test_cancelled_color_changes_nothing(bench, panel):
+def test_picker_edits_the_selected_swatch_only(bench, panel):
+    first, second, third = EFFECTS["aurora"].colors
+    assert selected(panel) == 0 and panel.picker.color() == first
+    panel.color_buttons[1].click()
+    assert selected(panel) == 1 and panel.picker.color() == second and bench.changed == []
+    bench.edit(RED)
+    assert panel.settings().colors == (first, RED, third) and len(bench.changed) == 1
+    panel.speed.setValue(70)
+    assert selected(panel) == 1 and panel.picker.color() == RED
+
+
+def test_code_being_typed_goes_to_the_swatch_it_was_typed_for(bench, panel, qtbot):
+    with qtbot.waitActive(panel):
+        panel.show()
+        panel.activateWindow()
+    panel.picker.code.setFocus()
+    panel.picker.code.selectAll()
+    qtbot.keyClicks(panel.picker.code, "ff0000")
+    panel.color_buttons[1].setFocus()
+    panel.color_buttons[1].click()
+    assert panel.settings().colors == (RED, *EFFECTS["aurora"].colors[1:])
+
+
+def test_palette_replaces_the_colours(bench, panel):
+    assert len(panel.palette_buttons) == len(PALETTES) == 8
+    for palette, button in zip(PALETTES, panel.palette_buttons, strict=True):
+        panel.color_buttons[1].click()
+        button.click()
+        assert panel.settings().colors == palette.colors and 3 <= len(palette.colors) <= 4
+        assert selected(panel) == 0 and panel.picker.color() == palette.colors[0]
+        assert palette.name in button.accessibleName()
+    assert len(bench.changed) == 8 and panel.state.recent == ()
+    panel.color_buttons[2].click()
+    panel.palette_buttons[-1].click()  # déjà appliquée
+    assert selected(panel) == 0 and panel.picker.color() == PALETTES[-1].colors[0]
+
+
+def test_changing_effect_or_preset_selects_the_first_swatch(bench, panel):
+    bench.save_preset("Aurore")
+    panel.color_buttons[2].click()
+    panel.effect_buttons["fire"].click()
+    assert selected(panel) == 0 and panel.picker.color() == panel.settings().colors[0]
+    panel.color_buttons[1].click()
+    bench.pick("Aurore")
+    assert selected(panel) == 0 and panel.picker.color() == panel.settings().colors[0]
+
+
+def test_add_and_remove_follow_the_selection(panel):
+    first, second, third = EFFECTS["aurora"].colors
     panel.color_buttons[1].click()
     panel.add_button.click()
-    assert bench.proposed == [EFFECTS["aurora"].colors[1], EFFECTS["aurora"].colors[-1]]
-    assert panel.settings().colors == EFFECTS["aurora"].colors and bench.changed == []
+    assert panel.settings().colors == (first, second, third, second)
+    assert selected(panel) == 3 and panel.picker.color() == second
+    panel.color_buttons[1].click()
+    panel.remove_button.click()
+    assert panel.settings().colors == (first, third, second)
+    assert selected(panel) == 1 and panel.picker.color() == third
+    panel.color_buttons[2].click()
+    panel.remove_button.click()
+    assert panel.settings().colors == (first, third)
+    assert selected(panel) == 1 and panel.picker.color() == third
+
+
+def test_recent_colours_come_from_settled_gestures_only(bench, panel, qtbot):
+    panel.show()
+    square = panel.picker.square
+    qtbot.mousePress(square, Qt.MouseButton.LeftButton, pos=QPoint(20, 20))
+    for x in range(30, 130, 10):
+        qtbot.mouseMove(square, QPoint(x, 60))
+    assert len(bench.changed) > 5 and panel.state.recent == ()
+    qtbot.mouseRelease(square, Qt.MouseButton.LeftButton, pos=QPoint(120, 60))
+    dragged = panel.settings().colors[0]
+    assert panel.state.recent == (dragged,)
+
+    bench.edit(RED)
+    bench.edit(BLUE)
+    bench.edit(RED)
+    assert panel.state.recent == (RED, BLUE, dragged)
+
+    others = [(n, 0, 0) for n in range(1, MAX_RECENT - 2)]
+    for color in others:
+        bench.edit(color)
+    assert len(panel.state.recent) == MAX_RECENT and panel.state.recent[-1] == dragged
+    bench.edit(WHITE)
+    kept = (WHITE, *reversed(others), RED, BLUE)
+    assert panel.state.recent == kept
+
+    panel.hide()
+    again = bench.open()
+    assert again.state.recent == kept
+    again.picker.recent_buttons[1].click()
+    assert again.settings().colors[0] == kept[1]
 
 
 def test_original_colors(bench, panel):
     assert not panel.reset_button.isEnabled()
-    bench.color = RED
-    panel.color_buttons[0].click()
+    bench.edit(RED, swatch=0)
     panel.reset_button.click()
     assert panel.settings().colors == EFFECTS["aurora"].colors
     assert not panel.reset_button.isEnabled()
@@ -315,10 +411,9 @@ def test_everything_comes_back(bench, panel, qtbot):
 
 def test_each_effect_keeps_its_look_after_closing(bench, panel):
     panel.show()
-    bench.color = RED
     for name in ("waves", "rain"):
         panel.effect_buttons[name].click()
-        panel.color_buttons[0].click()
+        bench.edit(RED)
         panel.direction_buttons["up"].click()
     panel.effect_buttons["fire"].click()
     panel.hide()
@@ -521,8 +616,9 @@ def test_enter_is_l_shaped(view):
 
 def test_every_control_is_reachable_and_named(panel):
     panel.show()
-    controls = [w for kind in (QAbstractButton, QSlider, QComboBox) for w in panel.findChildren(kind)]
+    controls = [w for kind in (QAbstractButton, QSlider, QComboBox, QLineEdit) for w in panel.findChildren(kind)]
     shown = [control for control in controls if control.isVisible()]
+    shown += [panel.picker.square, panel.picker.hue]
     assert len(shown) >= 20
     for control in shown:
         assert control.accessibleName() or control.text(), control
@@ -531,8 +627,7 @@ def test_every_control_is_reachable_and_named(panel):
 
 def test_color_buttons_say_their_color(bench, panel):
     assert panel.color_buttons[0].accessibleName() == "Couleur 1 : #00FF5A"
-    bench.color = RED
-    panel.color_buttons[0].click()
+    bench.edit(RED, swatch=0)
     assert panel.color_buttons[0].accessibleName() == "Couleur 1 : #FF0000"
 
 
@@ -556,6 +651,15 @@ def test_nothing_overflows_in_the_smallest_window(bench, panel):
         assert panel.minimumSizeHint().height() <= 560
         for child in panel.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
             assert child.isHidden() or panel.rect().contains(child.geometry()), child
+
+
+def test_arrows_move_between_swatches(panel, qtbot):
+    with qtbot.waitActive(panel):
+        panel.show()
+        panel.activateWindow()
+    panel.color_buttons[0].setFocus()
+    qtbot.keyClick(panel.color_buttons[0], Qt.Key.Key_Right)
+    assert selected(panel) == 1 and panel.picker.color() == EFFECTS["aurora"].colors[1]
 
 
 def test_long_preset_name_does_not_widen_the_page(bench, panel):

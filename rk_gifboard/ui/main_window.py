@@ -10,10 +10,8 @@ from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QColorDialog,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
@@ -32,7 +30,7 @@ from .. import messages
 from ..history import UploadHistory
 from ..library.store import LibraryError, LibraryStore
 from ..lighting.store import LightingStore
-from ..media.animation import Animation, Color, Edit, render, still
+from ..media.animation import Animation, Edit, render, still
 from ..media.convert import from_rgb565, to_rgb565
 from ..media.importer import IMAGE_SUFFIXES, VIDEO_SUFFIXES, MediaError, load_media
 from ..protocol.discovery import Selection
@@ -107,7 +105,6 @@ class MainWindow(QMainWindow):
         lighting_store: LightingStore,
         confirm: Callable[[str, str], bool] | None = None,
         ask_name: Callable[[str], str] | None = None,
-        choose_color: Callable[[Color], Color | None] | None = None,
         tray: Tray | None = None,  # None : fermer la fenêtre quitte toujours
     ):
         super().__init__()
@@ -125,7 +122,6 @@ class MainWindow(QMainWindow):
             lighting_store,
             lighting.phase,
             ask_name or partial(self._ask_text, "Enregistrer un préréglage", "Nom du préréglage", "Enregistrer"),
-            choose_color or self._ask_color,
             self._confirm,
         )
         self.animation: Animation | None = None
@@ -667,10 +663,6 @@ class MainWindow(QMainWindow):
     def _tell_light_error(self, state: str, reason: str) -> None:
         if reason == "error" and self._only_icon_seen():
             self.tray.light_stopped(messages.LIGHTING_ERROR)
-
-    def _ask_color(self, color: Color) -> Color | None:
-        chosen = QColorDialog.getColor(QColor(*color), self, "Choisir une couleur")
-        return (chosen.red(), chosen.green(), chosen.blue()) if chosen.isValid() else None
 
     # --- Divers ---
 

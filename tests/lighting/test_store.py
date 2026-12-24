@@ -5,7 +5,7 @@ import pytest
 
 from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.settings import LightSettings
-from rk_gifboard.lighting.store import LightingState, LightingStore, Look, clean_name, default_look
+from rk_gifboard.lighting.store import MAX_RECENT, LightingState, LightingStore, Look, clean_name, default_look
 
 FIRE = LightSettings("fire", ((255, 0, 0), (0, 0, 255)), 12, "up", 34)
 DEFAULT = LightSettings("aurora", EFFECTS["aurora"].colors)
@@ -30,6 +30,7 @@ def test_first_launch(store):
 def test_round_trip(store):
     state = LightingState(FIRE, {"Été <b>": FIRE, "Calme": DEFAULT}, restore=True, tray_explained=True)
     state.looks = {"rain": Look(((1, 2, 3),), "left"), "waves": Look(FIRE.colors, "up")}
+    state.recent = ((9, 8, 7), (0, 0, 0))
     store.save(state)
     assert store.load() == state
     assert list(store.load().presets) == ["Été <b>", "Calme"]
@@ -105,6 +106,23 @@ def test_one_bad_look_does_not_lose_the_others(tmp_path, damaged):
 def test_looks_of_the_wrong_type(tmp_path, looks):
     state = load(tmp_path, {"current": GOOD, "looks": looks})
     assert (state.current, state.looks) == (FIRE, {})
+
+
+def test_damaged_recent_colours_are_dropped_one_by_one(tmp_path):
+    damaged = [None, 3, "x", [], [1, 2], [0, 0, 256], [1.5, 0, 0], [True, 0, 0], {}, [[1]]]
+    state = load(tmp_path, {"current": GOOD, "recent": [[1, 2, 3], *damaged, [4, 5, 6], [1, 2, 3]]})
+    assert (state.current, state.recent) == (FIRE, ((1, 2, 3), (4, 5, 6)))
+
+
+@pytest.mark.parametrize("recent", [None, {}, "x", 4])
+def test_recent_colours_of_the_wrong_type(tmp_path, recent):
+    state = load(tmp_path, {"current": GOOD, "recent": recent})
+    assert (state.current, state.recent) == (FIRE, ())
+
+
+def test_too_many_recent_colours_keep_the_newest(tmp_path):
+    state = load(tmp_path, {"recent": [[n, 0, 0] for n in range(15)]})
+    assert state.recent == tuple((n, 0, 0) for n in range(MAX_RECENT))
 
 
 def test_damaged_current_does_not_lose_the_look_of_the_first_effect(tmp_path):
