@@ -3,15 +3,42 @@ import threading
 import pytest
 from PySide6.QtCore import Qt
 
-from rk_gifboard.lighting.settings import LightSettings
+from rk_gifboard.lighting.settings import REACTIVE, LightSettings
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
 from rk_gifboard.protocol.transport import LatestTransport
 from rk_gifboard.ui.lighting_controller import LightingController
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 WAVES = LightSettings("waves", ((255, 0, 0), (0, 0, 255)))
+TYPING = LightSettings(REACTIVE, ((255, 0, 0),), brightness=100)
 ON, OFF, PAUSED, RK_RUNNING = ("on", ""), ("off", ""), ("paused", ""), ("waiting", "rk_running")
 FAILED = ("off", "error")
+
+
+class FakeListener:
+    """Écoute simulée : aucun test ne lit les vraies frappes."""
+
+    def __init__(self, on_key):
+        self._on_key = on_key
+        self.listening = self.refuse = False
+        self.starts = 0
+        self.last = None  # touche frappée juste avant l'arrêt
+        self.on_stop = lambda: None
+
+    def start(self):
+        self.starts += 1
+        self.listening = not self.refuse
+        return self.listening
+
+    def stop(self):
+        self.on_stop()
+        if self.listening and self.last is not None:
+            self._on_key(self.last)
+        self.listening = False
+
+    def press(self, key):
+        assert self.listening
+        self._on_key(key)
 
 
 class Bench:
@@ -19,12 +46,18 @@ class Bench:
         self.qtbot, self.selection, self.keyboards, self.rk = qtbot, Selection("ready", S98), [], lambda: False
         self.make = LatestTransport
         self.states, self.threads = [], set()
-        self.lighting = LightingController(lambda: self.selection, self.open, lambda: self.rk())
+        self.lighting = LightingController(lambda: self.selection, self.open, lambda: self.rk(), self.listen)
         self.lighting.state_changed.connect(self.on_state)
+        self.refusals = []
+        self.lighting.keys_refused.connect(self.refusals.append)
 
     def open(self, device):
         self.keyboards.append(self.make())
         return self.keyboards[-1]
+
+    def listen(self, on_key):
+        self.listener = FakeListener(on_key)
+        return self.listener
 
     def on_state(self, state, reason):
         self.states.append((state, reason))
@@ -183,3 +216,178 @@ def test_nothing_starts_after_close(bench):
     bench.lighting.start(WAVES)
     bench.lighting.close()
     assert len(bench.keyboards) == 1
+
+
+# --- Écoute des touches ---
+
+
+def in_another_thread(action):
+    """Comme le fil d'un envoi, pendant que celui de l'interface est occupé et ne traite rien."""
+    thread = threading.Thread(target=action)
+    thread.start()
+    thread.join(5)
+    assert not thread.is_alive()
+
+
+def test_listens_only_while_reactive_is_on(bench):
+    listener, lighting = bench.listener, bench.lighting
+    seen = [listener.listening]
+
+    def then(state=None):
+        if state:
+            bench.until_state(state)
+        seen.append(listener.listening)
+
+    lighting.start(WAVES)
+    then(ON)
+    lighting.update(TYPING)
+    then()
+    lighting.update(WAVES)
+    then()
+    lighting.update(TYPING)
+    then()
+    assert lighting.release()
+    then(PAUSED)
+    lighting.resume()
+    then(ON)
+    lighting.set_rk_running(True)
+    then(RK_RUNNING)
+    lighting.set_rk_running(False)
+    then(ON)
+    lighting.stop()
+    then()
+    then(OFF)
+    lighting.start(TYPING)
+    then()
+    then(ON)
+    lighting.close()
+    then()
+    lighting.start(TYPING)
+    then()
+    assert seen == [
+        *(False, False),  # éteint, puis allumé avec une ambiance
+        *(True, False, True),  # réactif, ambiance, réactif
+        *(False, True),  # envoi, puis reprise
+        *(False, True),  # logiciel RK ouvert, puis fermé
+        *(False, False),  # éteint, avant même l'annonce du moteur
+        *(False, True),  # rallumé : seulement une fois le clavier animé
+        *(False, False),  # fermé, pour de bon
+    ]
+
+
+def test_an_error_stops_listening(bench):
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    assert bench.listener.listening
+
+    def broken(report):
+        raise RuntimeError("imprévu")
+
+    bench.keyboards[0].send = broken
+    bench.until_state(FAILED)
+    assert not bench.listener.listening
+
+
+def test_changing_a_setting_starts_listening_once(bench):
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    for size in (10, 20, 30):
+        bench.lighting.update(LightSettings(REACTIVE, TYPING.colors, size=size))
+    assert bench.listener.listening and bench.listener.starts == 1
+
+
+def test_release_from_the_upload_thread_stops_listening(bench):
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    order = []
+    bench.listener.on_stop = lambda: order.append(bench.keyboards[0].closed)
+    in_another_thread(bench.lighting.release)
+    # Sans attendre l'interface, et avant que le clavier soit rendu.
+    assert not bench.listener.listening and order == [False] and bench.keyboards[0].closed
+    bench.lighting.update(LightSettings(REACTIVE, TYPING.colors, size=10))
+    assert not bench.listener.listening
+    bench.until_state(PAUSED)
+    in_another_thread(bench.lighting.resume)
+    bench.until_state(ON)
+    assert bench.listener.listening
+
+
+@pytest.mark.parametrize("leave", ["stop", "release", "close", "release and resume"])
+def test_late_on_does_not_start_listening(bench, leave):
+    """« on » annoncé par le moteur, mais reçu par l'interface après l'arrêt."""
+    on, paused = bench.announced(ON), bench.announced(PAUSED)
+    bench.lighting.start(TYPING)
+    assert on.wait(5)
+    if leave == "stop":
+        bench.lighting.stop()
+    elif leave == "close":
+        bench.lighting.close()
+    else:
+        in_another_thread(bench.lighting.release)
+        assert paused.wait(5)
+    if leave == "release and resume":
+        bench.selection = Selection("absent", None)  # rien à animer au retour
+        in_another_thread(bench.lighting.resume)
+    bench.qtbot.wait(50)
+    assert bench.listener.starts == 0
+
+
+def test_a_late_resume_does_not_undo_the_next_release(bench, monkeypatch):
+    """Moteur sans annonce : seule la reprise en retard pourrait relancer l'écoute."""
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    monkeypatch.setattr(bench.lighting._engine, "release", lambda: True)
+    monkeypatch.setattr(bench.lighting._engine, "resume", lambda: None)
+    for action in (bench.lighting.release, bench.lighting.resume, bench.lighting.release):
+        in_another_thread(action)
+    bench.qtbot.wait(50)
+    assert not bench.listener.listening and bench.listener.starts == 1
+
+
+def test_listens_again_when_the_engine_missed_the_pause(bench, monkeypatch):
+    """Il n'annonce alors rien au retour : la dernière annonce, « on », est toujours vraie."""
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    monkeypatch.setattr(bench.lighting._engine, "release", lambda: True)
+    monkeypatch.setattr(bench.lighting._engine, "resume", lambda: None)
+    bench.lighting.release()
+    assert not bench.listener.listening
+    bench.lighting.resume()
+    bench.qtbot.waitUntil(lambda: bench.listener.listening)
+
+
+@pytest.mark.parametrize(
+    "leave", [lambda b: b.lighting.stop(), lambda b: b.lighting.release(), lambda b: b.lighting.update(WAVES)]
+)
+def test_key_struck_at_the_last_moment_is_forgotten(bench, leave):
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    bench.listener.press(3)
+    assert [hit.index for hit in bench.lighting.ripples.current()] == [3]
+    bench.listener.last = 5
+    leave(bench)
+    assert bench.lighting.ripples.current() == ()
+
+
+def test_struck_key_reaches_the_keyboard(bench):
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    assert not any(bench.keyboards[0].last[8:386])
+    bench.listener.press(3)
+    bench.qtbot.waitUntil(lambda: any(bench.keyboards[0].last[8:386]))
+
+
+def test_refused_listener_is_told_and_lighting_goes_on(bench):
+    bench.listener.refuse = True
+    bench.lighting.start(TYPING)
+    bench.until_state(ON)
+    assert bench.refusals == [True]
+    bench.lighting.update(LightSettings(REACTIVE, TYPING.colors, size=10))
+    assert bench.listener.starts == 1  # une seule demande, et une seule ligne dans le journal
+    count = bench.keyboards[0].count
+    bench.qtbot.waitUntil(lambda: bench.keyboards[0].count > count)
+    bench.lighting.update(WAVES)
+    assert bench.refusals == [True, False]
+    bench.listener.refuse = False
+    bench.lighting.update(TYPING)
+    assert bench.listener.listening and bench.refusals == [True, False]

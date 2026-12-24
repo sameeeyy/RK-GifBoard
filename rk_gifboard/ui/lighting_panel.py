@@ -23,13 +23,15 @@ from .. import messages
 from ..lighting.effects import EFFECTS
 from ..lighting.layout import ZONES
 from ..lighting.palettes import PALETTES
-from ..lighting.settings import PAINTED, LightSettings, Phase, render
-from ..lighting.store import LightingStore, Look, clean_name, default_look
+from ..lighting.reactive import Ripples
+from ..lighting.settings import PAINTED, REACTIVE, Layer, LightSettings, Phase, render
+from ..lighting.store import NO_GROUND, LightingStore, Look, clean_name, default_look
 from ..media.animation import Color
 from .cards import plain_tooltip
 from .color_picker import ColorPicker
-from .keyboard_view import KeyboardView
+from .keyboard_view import PAINT_NAME, WAVES_NAME, KeyboardView
 from .paint_tools import PaintTools
+from .reactive_controls import ReactiveControls
 from .widgets import LABEL_WIDTH, ColorButton, PaletteButton, Switch, TickBox, small_button
 
 _PREVIEW_MS = 40  # même rythme que le clavier
@@ -55,18 +57,22 @@ class LightingPanel(QWidget):
         self,
         store: LightingStore,
         phase: Phase,
+        ripples: Ripples,  # frappes du clavier et clics sur le dessin, que le moteur lit aussi
         ask_name: Callable[[str], str],  # nom proposé -> nom choisi, vide si annulé
         confirm: Callable[[str, str], bool],  # titre et question -> oui ou non
     ):
         super().__init__()
         self._store = store
         self._phase = phase
+        self._ripples = ripples
         self._ask_name = ask_name
         self._confirm = confirm
         self.state = store.load()
         self._selected = 0  # pastille que le sélecteur modifie
         self._steps: deque[tuple[Color, ...]] = deque(maxlen=_UNDO_STEPS)  # dessins d'avant chaque geste
         self._before: tuple[Color, ...] | None = None  # dessin au début du geste en cours
+        self._reason = ""  # pourquoi l'éclairage n'anime pas les touches
+        self._keys_refused = False
         self._preset = next((n for n, preset in self.state.presets.items() if preset == self.settings()), "")
 
         self._saver = QTimer(self, singleShot=True, interval=_SAVE_MS)
@@ -91,8 +97,8 @@ class LightingPanel(QWidget):
         header.addWidget(self.switch)
 
         self.view = KeyboardView()
-        self.view.pressed.connect(self._stroke)
-        self.view.entered.connect(self._stroke)
+        self.view.pressed.connect(self._press)
+        self.view.entered.connect(self._enter)
         self.view.released.connect(self._end_stroke)
         self.tools = PaintTools()
         self.tools.zone_wanted.connect(self._paint_zone)
@@ -100,7 +106,8 @@ class LightingPanel(QWidget):
 
         effects = QHBoxLayout()
         effects.setSpacing(8)
-        names = [*((effect.id, effect.name, "") for effect in EFFECTS.values()), (PAINTED, "Mes touches", "")]
+        names = [(effect.id, effect.name, "") for effect in EFFECTS.values()]
+        names += [(PAINTED, "Mes touches", ""), (REACTIVE, "Réactif", "")]
         self.effect_buttons = self._choices(effects, names, self._set_effect)
         for button in self.effect_buttons.values():
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -126,7 +133,7 @@ class LightingPanel(QWidget):
         self.remove_button = small_button("−", "Retirer la couleur choisie")
         self.remove_button.clicked.connect(self._remove_color)
         self.reset_button = QPushButton("Couleurs d'origine")
-        self.reset_button.clicked.connect(lambda: self._replace_colors(EFFECTS[self.settings().effect].colors))
+        self.reset_button.clicked.connect(lambda: self._replace_colors(default_look(self.settings().effect).colors))
         colors.addSpacing(4)
         colors.addWidget(self.add_button)
         colors.addSpacing(4)
@@ -146,6 +153,16 @@ class LightingPanel(QWidget):
         self.direction_buttons = self._choices(directions, _DIRECTIONS, lambda d: self._change(direction=d))
         directions.addStretch()
         self.direction_label = QLabel("Direction", objectName="muted")
+        self.direction = QWidget()
+        direction = self._rows((self.direction_label, directions))
+        direction.setContentsMargins(0, 0, 0, 0)
+        self.direction.setLayout(direction)
+        self.reactive = ReactiveControls()
+        self.reactive.size_changed.connect(lambda size: self._change(size=size))
+        self.reactive.ground_chosen.connect(lambda ground: self._change(**self._below(ground)))
+        self.variants = QStackedWidget()  # l'un ou l'autre, sur la même ligne
+        self.variants.addWidget(self.direction)
+        self.variants.addWidget(self.reactive)
 
         self.speed, self.speed_label, speed = self._slider("Vitesse", 1, "speed")
         self.brightness, self.brightness_label, brightness = self._slider("Luminosité", 0, "brightness")
@@ -170,12 +187,21 @@ class LightingPanel(QWidget):
         self.restore_box.setChecked(self.state.restore)
         self.restore_box.toggled.connect(self._set_restore)
 
+        self.privacy_label = QLabel(
+            "Vos touches servent seulement à placer l'onde. Rien n'est enregistré.", objectName="muted"
+        )
+        # Garde sa place avec une ambiance, pour que le clavier dessiné ne bouge pas.
+        policy = self.privacy_label.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.privacy_label.setSizePolicy(policy)
+
         self.ambience = QWidget()
         ambience = self._rows(
             (QLabel("Couleurs", objectName="muted"), colors),
             (QLabel("Palettes", objectName="muted"), palettes),
-            (self.direction_label, directions),
+            self.variants,
             (QLabel("Vitesse", objectName="muted"), speed),
+            self.privacy_label,
         )
         ambience.setContentsMargins(0, 0, 0, 0)
         self.ambience.setLayout(ambience)
@@ -206,13 +232,18 @@ class LightingPanel(QWidget):
         page.addLayout(effects)
         page.addLayout(lower)
 
-    def _rows(self, *rows: tuple[QLabel, QHBoxLayout]) -> QGridLayout:
+    def _rows(self, *rows: tuple[QLabel, QHBoxLayout] | QWidget) -> QGridLayout:
+        """Libellé et contrôles, ou un élément qui prend toute la largeur."""
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(8)
         grid.setColumnMinimumWidth(0, LABEL_WIDTH)
         grid.setColumnStretch(1, 1)
-        for row, (label, box) in enumerate(rows):
+        for row, line in enumerate(rows):
+            if isinstance(line, QWidget):
+                grid.addWidget(line, row, 0, 1, 2)
+                continue
+            label, box = line
             grid.addWidget(label, row, 0)
             grid.addLayout(box, row, 1)
         return grid
@@ -261,11 +292,14 @@ class LightingPanel(QWidget):
         settings = self.settings()
         self._phase.set_speed(settings.speed)
         self.effect_buttons[settings.effect].setChecked(True)
-        self.view.set_interactive(settings.still)
+        reactive = settings.effect == REACTIVE
+        self.view.set_interactive(settings.still or reactive, WAVES_NAME if reactive else PAINT_NAME)
         self.choices.setCurrentWidget(self.tools if settings.still else self.ambience)
-        if settings.still:
+        # Un préréglage apporte son dessin et son fond : ils deviennent ceux de « Mes touches » et de l'ambiance.
+        # Le fond affiché est donc toujours le leur, y compris dans un nouveau préréglage.
+        if settings.keys:
             self.state.painting = settings.keys
-        else:
+        if not settings.still:
             self.tools.stop_erasing()
             self._load_ambience(settings)
         self._select(min(self._selected, len(settings.colors) - 1))
@@ -276,26 +310,52 @@ class LightingPanel(QWidget):
 
     def _load_ambience(self, settings: LightSettings) -> None:
         """Les réglages qui ne servent pas à « Mes touches »."""
-        effect = EFFECTS[settings.effect]
-        self.state.looks[effect.id] = Look(settings.colors, settings.direction)
+        reactive = settings.effect == REACTIVE
+        self.variants.setCurrentWidget(self.reactive if reactive else self.direction)
+        self.privacy_label.setVisible(reactive)
+        if reactive:
+            self._load_reactive(settings)
+        else:
+            self.state.looks[settings.effect] = Look(settings.colors, settings.direction)
+            self.direction_buttons[settings.direction].setChecked(True)
+            for widget in (self.direction_label, *self.direction_buttons.values()):
+                widget.setEnabled(EFFECTS[settings.effect].uses_direction)
         for i, button in enumerate(self.color_buttons):
             button.setVisible(i < len(settings.colors))
             if i < len(settings.colors):
                 button.set_color(settings.colors[i])
         self.add_button.setEnabled(len(settings.colors) < _MAX_COLORS)
         self.remove_button.setEnabled(len(settings.colors) > 1)
-        self.reset_button.setEnabled(settings.colors != effect.colors)
-        self.direction_buttons[settings.direction].setChecked(True)
-        for widget in (self.direction_label, *self.direction_buttons.values()):
-            widget.setEnabled(effect.uses_direction)
+        self.reset_button.setEnabled(settings.colors != default_look(settings.effect).colors)
         self.speed.setValue(settings.speed)
         self.speed_label.setText(f"{settings.speed} %")
 
+    def _load_reactive(self, settings: LightSettings) -> None:
+        below = settings.ground
+        if below and below.effect != PAINTED:
+            self.state.looks[below.effect] = Look(below.colors, below.direction)
+        ground = below.effect if below else NO_GROUND
+        self.state.looks[REACTIVE] = Look(settings.colors, settings.direction, settings.size, ground)
+        self.reactive.show_values(settings.size, ground)
+
+    def _look(self, effect: str) -> Look:
+        return self.state.looks.get(effect) or default_look(effect)
+
     def _set_effect(self, name: str) -> None:
-        look = self.state.looks.get(name) or default_look(name)
-        keys = self.state.painting if name == PAINTED else ()
-        self._change(effect=name, colors=look.colors, direction=look.direction, keys=keys)
+        look = self._look(name)
+        below = self._below(look.ground if name == REACTIVE else NO_GROUND)
+        if name == PAINTED:
+            below["keys"] = self.state.painting
+        self._change(effect=name, colors=look.colors, direction=look.direction, size=look.size, **below)
         self._select(0)
+
+    def _below(self, ground: str) -> dict:
+        """Le fond de l'effet réactif et le dessin qu'il montre, qui changent toujours ensemble."""
+        if ground == NO_GROUND:
+            return {"ground": None, "keys": ()}
+        look = self._look(ground)
+        keys = self.state.painting if ground == PAINTED else ()
+        return {"ground": Layer(ground, look.colors, look.direction), "keys": keys}
 
     def _select(self, index: int) -> None:
         self._selected = index
@@ -346,6 +406,19 @@ class LightingPanel(QWidget):
     def remember_tray_explained(self) -> None:
         self.state.tray_explained = True
         self._save()
+
+    # --- Clavier dessiné ---
+
+    def _press(self, key: int) -> None:
+        if self.settings().still:
+            self._stroke(key)
+        else:
+            self._ripples.hit(key)
+
+    def _enter(self, key: int) -> None:
+        # Avec l'effet réactif, un glissé ne lance que l'onde de sa première touche, comme une frappe.
+        if self.settings().still:
+            self._stroke(key)
 
     # --- Mes touches ---
 
@@ -441,7 +514,7 @@ class LightingPanel(QWidget):
         self.switch.setChecked(on)
 
     def _on_switched(self, on: bool) -> None:
-        self.status.clear()
+        self._show_reason("")
         self.switched.emit(on)
 
     def set_state(self, state: str, reason: str) -> None:
@@ -450,14 +523,23 @@ class LightingPanel(QWidget):
             # Dans les deux sens : l'« off » d'un arrêt peut arriver après que l'utilisateur a rallumé.
             self.switch.setChecked(state != "off")
         if state in ("waiting", "paused"):
-            self.status.setText(messages.LIGHTING[reason or state])
+            self._show_reason(messages.LIGHTING[reason or state])
         else:
-            self.status.setText(messages.LIGHTING_ERROR if reason == "error" else "")
+            self._show_reason(messages.LIGHTING_ERROR if reason == "error" else "")
+
+    def set_keys_refused(self, refused: bool) -> None:
+        """L'effet réactif est allumé, mais Windows ne laisse pas lire les touches."""
+        self._keys_refused = refused
+        self._show_reason(self._reason)
+
+    def _show_reason(self, text: str) -> None:
+        self._reason = text
+        self.status.setText(text or (messages.KEYS_REFUSED if self._keys_refused else ""))
 
     # --- Aperçu ---
 
     def _draw(self) -> None:
-        self.view.show_colors(render(self.settings(), self._phase.now()))
+        self.view.show_colors(render(self.settings(), self._phase.now(), self._ripples.current()))
 
     def showEvent(self, event):
         self._draw()

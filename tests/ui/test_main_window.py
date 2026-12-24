@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 import rk_gifboard
 from rk_gifboard.history import UploadHistory
 from rk_gifboard.library.store import LibraryStore
+from rk_gifboard.lighting.settings import REACTIVE
 from rk_gifboard.lighting.store import LightingStore
 from rk_gifboard.media.animation import Animation, Frame
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
@@ -21,6 +22,7 @@ from rk_gifboard.ui.cards import plain_tooltip
 from rk_gifboard.ui.lighting_controller import LightingController
 from rk_gifboard.ui.main_window import MainWindow
 from rk_gifboard.ui.upload_controller import UploadController
+from tests.ui.test_lighting_controller import FakeListener
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 
@@ -75,7 +77,7 @@ class Bench:
         self.open_window()
 
     def open_window(self):
-        self.lighting = LightingController(lambda: self.selection, self.open_light, lambda: self.rk)
+        self.lighting = LightingController(lambda: self.selection, self.open_light, lambda: self.rk, self.listen)
         controller = UploadController(
             lambda: self.selection,
             self.open,
@@ -104,6 +106,10 @@ class Bench:
         assert all(light.closed for light in self.lights), "clavier encore pris par l'éclairage"
         self.opened.append(device)
         return self.transport
+
+    def listen(self, on_key):
+        self.listener = FakeListener(on_key)
+        return self.listener
 
     def open_light(self, device):
         self.lights.append(LatestTransport())
@@ -523,6 +529,32 @@ def test_settings_reach_the_lit_keyboard(bench):
     assert len(bench.lights) == 1
 
 
+def test_reactive_listens_only_while_it_lights_the_keyboard(bench):
+    panel = bench.window.lighting_panel
+    panel.effect_buttons[REACTIVE].click()
+    assert not bench.listener.listening
+    bench.turn_on()
+    bench.qtbot.waitUntil(lambda: bench.listener.listening)
+    panel.effect_buttons["fire"].click()
+    assert not bench.listener.listening
+    panel.effect_buttons[REACTIVE].click()
+    assert bench.listener.listening
+    panel.switch.click()
+    assert not bench.listener.listening
+
+
+def test_refused_listener_is_explained(bench):
+    panel = bench.window.lighting_panel
+    bench.listener.refuse = True
+    panel.effect_buttons[REACTIVE].click()
+    bench.turn_on()
+    refused = "Windows refuse la lecture des touches : cliquez sur le clavier dessiné pour voir l'effet."
+    bench.qtbot.waitUntil(lambda: panel.status.text() == refused)
+    assert panel.is_on() and bench.lit
+    panel.effect_buttons["fire"].click()
+    assert panel.status.text() == ""
+
+
 def test_preset_name_is_asked_by_the_window(bench):
     panel = bench.window.lighting_panel
     bench.name = "Mon aurore"
@@ -802,6 +834,28 @@ def test_close_quits_without_a_notification_area(tray_bench):
     tray_bench.turn_on()
     tray_bench.window.close()
     assert tray_bench.gone() and tray_bench.tray.explained == 0
+
+
+@pytest.mark.parametrize("leave", ["close", "quit", "end_session"])
+def test_no_listener_left_after_quit(bench, leave):
+    bench.window.lighting_panel.effect_buttons[REACTIVE].click()
+    bench.turn_on()
+    bench.qtbot.waitUntil(lambda: bench.listener.listening)
+    bench.listener.last = 5
+    getattr(bench.window, leave)()
+    assert bench.gone() and not bench.listener.listening and bench.lighting.ripples.current() == ()
+    bench.qtbot.wait(50)  # annonces du moteur encore en route
+    assert not bench.listener.listening and bench.listener.starts == 1
+
+
+def test_listening_goes_on_near_the_clock_then_stops(tray_bench):
+    tray_bench.window.lighting_panel.effect_buttons[REACTIVE].click()
+    tray_bench.turn_on()
+    tray_bench.qtbot.waitUntil(lambda: tray_bench.listener.listening)
+    tray_bench.window.close()
+    assert not tray_bench.window.isVisible() and tray_bench.listener.listening
+    tray_bench.tray.quit_wanted.emit()
+    assert tray_bench.gone() and not tray_bench.listener.listening
 
 
 @pytest.mark.parametrize("hidden", [False, True])

@@ -17,7 +17,8 @@ _HALO_STEP = 9  # taille d'un point de l'image du halo, agrandie ensuite pour la
 _HALO_EVERY = 2  # le halo coûte plus que tout le reste et change lentement : une image sur deux suffit
 _BLACK: Color = (0, 0, 0)
 _PREVIEW_NAME = "Aperçu de l'éclairage du clavier"
-_PAINT_NAME = "Clavier à colorier, touche par touche, à la souris"
+PAINT_NAME = "Clavier à colorier, touche par touche, à la souris"
+WAVES_NAME = "Clavier à essayer à la souris : un clic sur une touche lance une onde"
 _FORMAT = QImage.Format.Format_ARGB32_Premultiplied
 
 # La lumière s'ajoute à la teinte de la touche éteinte, qui reste donc visible : une table par composante.
@@ -72,12 +73,14 @@ class KeyboardView(QWidget):
 
     # --- Souris ---
 
-    def set_interactive(self, on: bool) -> None:
-        """Les touches répondent à la souris."""
-        if on == self._interactive:
+    def set_interactive(self, on: bool, name: str = PAINT_NAME) -> None:
+        """Les touches répondent à la souris. `name` dit à quoi elle sert."""
+        name = name if on else _PREVIEW_NAME
+        if name == self.accessibleName():
             return
+        self._end_drag()  # commencé pour un autre usage
         self._interactive = on
-        self.setAccessibleName(_PAINT_NAME if on else _PREVIEW_NAME)
+        self.setAccessibleName(name)
         self.setMouseTracking(on)
         # Prendre le clavier au clic applique un code couleur en cours de frappe avant de colorier.
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus if on else Qt.FocusPolicy.NoFocus)
@@ -86,7 +89,6 @@ class KeyboardView(QWidget):
         else:
             self.unsetCursor()
             self._hover(None)
-            self._end_drag()
 
     def mousePressEvent(self, event):
         if not self._interactive or event.button() != Qt.MouseButton.LeftButton:

@@ -218,6 +218,13 @@ def listening():
     return [thread for thread in threads() if thread.name == "touches"]
 
 
+def test_tests_can_never_hear_the_real_keys(monkeypatch):
+    """Garde-fou de conftest.py. Même s'il disparaissait, rien ne serait écouté ici."""
+    monkeypatch.setattr(key_listener, "_open_window", lambda: None)
+    with pytest.raises(AssertionError, match="vraies frappes"):
+        KeyListener(lambda key: None).start()
+
+
 def test_structures_have_the_size_windows_expects():
     wide = ctypes.sizeof(ctypes.c_void_p) == 8
     assert ctypes.sizeof(key_listener._Header) == (24 if wide else 16)

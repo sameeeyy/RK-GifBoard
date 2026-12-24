@@ -13,6 +13,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from ..history import UploadHistory
+from ..key_listener import KeyListener
 from ..library.store import LibraryStore
 from ..lighting.store import LightingStore
 from ..protocol.discovery import DeviceInfo, Selection, list_devices, rk_software_running, select_device
@@ -71,7 +72,7 @@ def create_window(simulation: bool, tray: Tray | None = None) -> MainWindow:
         find, rk_running = lambda: select_device(list_devices()), rk_software_running
         open_light = open_screen = HidTransport
         history_file, lighting_file = "history.json", "lighting.json"
-    lighting = LightingController(find, open_light, rk_running)
+    lighting = LightingController(find, open_light, rk_running, KeyListener)
     controller = UploadController(
         find, open_screen, rk_running, free_keyboard=lighting.release, give_back=lighting.resume
     )

@@ -9,7 +9,8 @@ from rk_gifboard import messages
 from rk_gifboard.lighting.effects import EFFECTS
 from rk_gifboard.lighting.layout import KEYS, ZONES
 from rk_gifboard.lighting.palettes import PALETTES
-from rk_gifboard.lighting.settings import PAINTED, LightSettings, Phase, render
+from rk_gifboard.lighting.reactive import COLORS, Ripples
+from rk_gifboard.lighting.settings import PAINTED, REACTIVE, Layer, LightSettings, Phase, render
 from rk_gifboard.lighting.store import MAX_RECENT, LightingState, LightingStore, Look
 from rk_gifboard.protocol.discovery import Status
 from rk_gifboard.ui import style
@@ -36,7 +37,8 @@ class Bench:
 
     def open(self):
         self.phase = Phase(lambda: self.time)
-        self.panel = LightingPanel(self.store, self.phase, self.ask_name, self.confirm)
+        self.ripples = Ripples(self.phase)
+        self.panel = LightingPanel(self.store, self.phase, self.ripples, self.ask_name, self.confirm)
         self.switched, self.changed = [], []
         self.panel.switched.connect(self.switched.append)
         self.panel.changed.connect(self.changed.append)
@@ -76,6 +78,17 @@ class Bench:
     def paint(self):
         """Passe à « Mes touches »."""
         self.panel.effect_buttons[PAINTED].click()
+
+    def reactive(self, ground=None):
+        """Passe à « Réactif », et choisit un fond dans la liste, comme à la souris."""
+        self.panel.effect_buttons[REACTIVE].click()
+        if ground is not None:
+            grounds = self.panel.reactive.ground
+            grounds.setCurrentIndex(grounds.findText(ground))
+            grounds.activated.emit(grounds.currentIndex())
+
+    def struck(self):
+        return [hit.index for hit in self.ripples.current()]
 
     def center(self, led):
         key = KEYS[position(led)]
@@ -575,20 +588,192 @@ def test_ambience_preset_leaves_the_painting_alone(bench, panel):
     assert panel.settings().keys == UNPAINTED and not panel.tools.undo_button.isEnabled()
 
 
-def test_painting_shows_its_tools_without_moving_the_keyboard(panel):
+def test_each_mode_shows_its_controls_without_moving_the_keyboard(panel):
     panel.setStyleSheet(style.SHEET)
     panel.resize(panel.minimumSizeHint())
     panel.show()
-    useless = (panel.color_buttons[0], panel.palette_buttons[0], panel.speed, panel.direction_buttons["up"])
+    useful = (panel.color_buttons[0], panel.palette_buttons[0], panel.speed)
     places = set()
     for name, button in panel.effect_buttons.items():
         button.click()
         panel.layout().activate()
         places.add(panel.view.geometry().getRect())
         assert panel.tools.isVisible() == (name == PAINTED)
-        assert {control.isVisible() for control in useless} == {name != PAINTED}
+        assert {control.isVisible() for control in useful} == {name != PAINTED}
+        assert panel.direction_buttons["up"].isVisible() == (name not in (PAINTED, REACTIVE))
+        assert panel.reactive.isVisible() == panel.privacy_label.isVisible() == (name == REACTIVE)
         assert panel.brightness.isVisible() and panel.presets.isVisible() and panel.picker.isVisible()
     assert len(places) == 1
+
+
+# --- Réactif ---
+
+
+def test_reactive_starts_on_black_with_its_own_colours(bench, panel):
+    bench.reactive()
+    assert panel.settings() == LightSettings(REACTIVE, COLORS)
+    assert panel.reactive.ground.currentText() == "Noir" and not panel.reset_button.isEnabled()
+    bench.edit(RED, swatch=1)
+    panel.reactive.size.setValue(80)
+    assert panel.settings() == LightSettings(REACTIVE, (COLORS[0], RED, COLORS[2]), size=80)
+    assert bench.changed[-1] == panel.settings()
+    panel.reset_button.click()
+    assert panel.settings().colors == COLORS
+
+
+def test_ground_list(bench, panel):
+    bench.reactive()
+    grounds = panel.reactive.ground
+    names = [grounds.itemText(i) for i in range(grounds.count())]
+    assert names == ["Noir", "Mes touches", *(effect.name for effect in EFFECTS.values())]
+
+
+def test_ground_uses_the_saved_look_of_the_ambience(bench, panel):
+    panel.effect_buttons["waves"].click()
+    bench.edit(RED, swatch=0)
+    panel.direction_buttons["up"].click()
+    bench.reactive("Vagues")
+    waves = (RED, *EFFECTS["waves"].colors[1:])
+    assert panel.settings().ground == Layer("waves", waves, "up") and panel.settings().colors == COLORS
+    bench.reactive("Feu")
+    assert panel.settings().ground == Layer("fire", EFFECTS["fire"].colors, "right")
+
+    bench.reactive("Vagues")
+    panel.effect_buttons["waves"].click()
+    assert panel.settings().ground is None and panel.settings().colors == waves
+    bench.edit(BLUE, swatch=0)
+    bench.reactive()
+    assert panel.settings().ground.colors[0] == BLUE and panel.reactive.ground.currentText() == "Vagues"
+
+
+def test_ground_uses_the_current_painting(bench, panel):
+    bench.reactive("Mes touches")
+    assert panel.settings().ground.effect == PAINTED and panel.settings().keys == UNPAINTED
+    bench.paint()
+    bench.edit(RED)
+    bench.stroke(8)
+    bench.reactive()
+    assert painted(panel, RED) == {position(8)}
+    bench.reactive("Noir")
+    assert panel.settings().keys == () and panel.settings().ground is None
+    bench.paint()
+    assert painted(panel, RED) == {position(8)}
+
+
+def test_reactive_choices_stay_out_of_the_other_effects(bench, panel):
+    aurora = panel.settings()
+    bench.reactive("Mes touches")
+    panel.reactive.size.setValue(80)
+    reactive = panel.settings()
+    panel.effect_buttons["aurora"].click()
+    assert panel.settings() == aurora
+    bench.reactive()
+    assert panel.settings() == reactive
+
+
+def test_reactive_comes_back_after_closing(bench, panel):
+    panel.show()
+    bench.reactive("Pluie")
+    panel.reactive.size.setValue(80)
+    panel.hide()
+    again = bench.open()
+    assert again.settings() == panel.settings() and again.effect_buttons[REACTIVE].isChecked()
+    assert (again.reactive.ground.currentText(), again.reactive.size.value()) == ("Pluie", 80)
+    assert again.reactive.size_label.text() == "80 %"
+
+
+def test_least_size_is_written(bench, panel):
+    bench.store.save(LightingState(LightSettings(REACTIVE, COLORS, size=1), {}, False, False))
+    assert bench.open().reactive.size_label.text() == "1 %"
+
+
+def test_reactive_preset_round_trip(bench, panel):
+    panel.show()
+    bench.paint()
+    bench.edit(RED)
+    bench.stroke(8)
+    bench.reactive("Mes touches")
+    panel.reactive.size.setValue(80)
+    bench.save_preset("Dessin")
+    drawn = panel.settings()
+    panel.effect_buttons["waves"].click()
+    bench.edit(RED, swatch=0)
+    bench.reactive("Vagues")
+    bench.save_preset("Vagues rouges")
+    waves = panel.settings()
+    assert painted(panel, RED) == set() and waves.ground.colors[0] == RED
+
+    # Le dessin et l'ambiance changent ensuite : les préréglages se suffisent à eux-mêmes.
+    bench.paint()
+    panel.tools.undo_button.click()
+    panel.effect_buttons["waves"].click()
+    bench.edit(BLUE, swatch=0)
+    panel.hide()
+    again = bench.open()
+    for name, settings in (("Dessin", drawn), ("Vagues rouges", waves)):
+        bench.pick(name)
+        assert again.settings() == settings == again.state.presets[name]
+        assert again.presets.currentText() == name and again.effect_buttons[REACTIVE].isChecked()
+        bench.reactive()  # rien ne change : le fond affiché est aussi celui des autres modes
+        assert again.settings() == settings and again.presets.currentText() == name
+
+
+def test_painting_replaced_by_a_reactive_preset_can_be_undone(bench, panel):
+    bench.reactive("Mes touches")
+    bench.save_preset("Vide")
+    bench.paint()
+    bench.stroke(8)
+    drawn = panel.settings()
+    bench.pick("Vide")
+    bench.paint()
+    assert panel.settings().keys == UNPAINTED
+    panel.tools.undo_button.click()
+    assert panel.settings() == drawn
+
+
+def test_click_makes_a_wave_with_the_light_off(bench, panel):
+    panel.show()
+    bench.reactive()
+    settings = panel.settings()
+    assert not panel.is_on() and "onde" in panel.view.accessibleName()
+    bench.stroke(8)
+    assert bench.struck() == [position(8)]
+    bench.stroke(2, 62)  # un glissé ne compte que pour la première touche
+    assert bench.struck() == [position(8), position(2)]
+    assert panel.settings() == settings and panel.state.painting == UNPAINTED
+
+
+def test_click_makes_no_wave_in_the_other_modes(bench, panel):
+    bench.stroke(8)
+    bench.paint()
+    bench.stroke(8)
+    assert bench.struck() == []
+
+
+def test_painting_stroke_ends_when_reactive_is_chosen(bench, panel):
+    bench.paint()
+    bench.start_stroke(8, 20)
+    drawn = panel.settings().keys
+    bench.reactive()
+    bench.end_stroke(62)
+    assert bench.struck() == []
+    bench.paint()
+    assert panel.settings().keys == drawn != UNPAINTED
+    panel.tools.undo_button.click()
+    assert panel.settings().keys == UNPAINTED
+
+
+def test_refused_listener_is_explained(bench, panel):
+    panel.set_on(True)
+    panel.set_state("on", "")
+    panel.set_keys_refused(True)
+    assert panel.status.text() == messages.KEYS_REFUSED and panel.is_on()
+    panel.set_state("paused", "")  # plus pressant
+    assert panel.status.text() == messages.LIGHTING["paused"]
+    panel.set_state("on", "")
+    assert panel.status.text() == messages.KEYS_REFUSED
+    panel.set_keys_refused(False)
+    assert panel.status.text() == ""
 
 
 # --- Vitesse et annonces ---
@@ -890,6 +1075,17 @@ def test_preview_stops_when_the_window_is_minimized(panel, images, qtbot):
     assert len(images) == count
 
 
+def test_struck_key_reaches_the_preview(bench, panel, images, qtbot):
+    bench.reactive()
+    panel.show()
+    assert images[-1] == list(UNPAINTED)
+    bench.ripples.hit(position(8))  # comme le fait l'écoute, depuis son propre fil
+    qtbot.waitUntil(lambda: images[-1][position(8)] != BLACK)
+    assert images[-1] == render(panel.settings(), bench.phase.now(), bench.ripples.current())
+    bench.time = 5.0
+    qtbot.waitUntil(lambda: images[-1] == list(UNPAINTED))
+
+
 def test_preview_without_keyboard(bench, panel, images, qtbot):
     panel.show()
     assert not panel.is_on()
@@ -952,7 +1148,7 @@ def test_enter_is_l_shaped(view):
 # --- Utilisation au clavier et taille ---
 
 
-@pytest.mark.parametrize("effect", ["aurora", PAINTED])
+@pytest.mark.parametrize("effect", ["aurora", PAINTED, REACTIVE])
 def test_every_control_is_reachable_and_named(panel, effect):
     panel.effect_buttons[effect].click()
     panel.show()

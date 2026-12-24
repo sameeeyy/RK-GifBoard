@@ -4,12 +4,13 @@ import threading
 import pytest
 from PIL import Image
 
-from rk_gifboard import messages
+from rk_gifboard import key_listener, messages
 from rk_gifboard.media.animation import Animation, Frame
 from rk_gifboard.protocol import discovery, transport
 from rk_gifboard.protocol.packets import CMD_LIGHT
 from rk_gifboard.protocol.transport import FakeTransport, LatestTransport
 from rk_gifboard.ui import app
+from tests.ui.test_lighting_controller import FakeListener
 
 
 @pytest.fixture
@@ -98,6 +99,27 @@ def test_simulated_light_never_reuses_a_keyboard(local, qtbot, monkeypatch):
     assert opened[0].closed
     window.close()
     assert opened[1].closed and "eclairage" not in [thread.name for thread in threading.enumerate()]
+
+
+@pytest.mark.parametrize("simulation", [True, False])
+def test_the_real_listener_is_given_to_the_light(local, qtbot, monkeypatch, simulation):
+    """Jamais lancé ici : seul le moteur allumé avec l'effet réactif le demande."""
+    made = []
+    assert app.KeyListener is key_listener.KeyListener
+    monkeypatch.setattr(app, "KeyListener", lambda on_key: made.append(FakeListener(on_key)) or made[-1])
+    monkeypatch.setattr(app, "list_devices", lambda: [])
+    window = app.create_window(simulation)
+    qtbot.addWidget(window)
+    window.lighting_panel.effect_buttons["reactive"].click()
+    [listener] = made
+    assert not listener.listening
+    window.lighting_panel.set_on(True)
+    if simulation:
+        qtbot.waitUntil(lambda: listener.listening)
+    else:
+        qtbot.waitUntil(lambda: window.lighting_panel.status.text() == messages.LIGHTING["absent"])
+    window.close()
+    assert listener.starts == simulation and not listener.listening
 
 
 S98 = discovery.DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)

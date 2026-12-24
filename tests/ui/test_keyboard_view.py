@@ -4,7 +4,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from rk_gifboard.lighting.layout import KEYS
-from rk_gifboard.ui.keyboard_view import KeyboardView
+from rk_gifboard.ui.keyboard_view import WAVES_NAME, KeyboardView
 
 LEFT, RIGHT, NONE = Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.NoButton
 TAB_TO_P = [2, 8, 14, 20, 26, 32, 38, 44, 50, 56, 62]
@@ -125,7 +125,21 @@ def test_accessible_name_says_when_it_can_be_painted(view):
     assert view.accessibleName() == KeyboardView().accessibleName() == "Aperçu de l'éclairage du clavier"
 
 
-@pytest.mark.parametrize("leave", [lambda view: view.hide(), lambda view: view.set_interactive(False)])
+def test_accessible_name_follows_the_use(view):
+    view.set_interactive(True, WAVES_NAME)
+    assert "onde" in view.accessibleName() and "colorier" not in view.accessibleName()
+    view.set_interactive(True)
+    assert "colorier" in view.accessibleName()
+
+
+@pytest.mark.parametrize(
+    "leave",
+    [
+        lambda view: view.hide(),
+        lambda view: view.set_interactive(False),
+        lambda view: view.set_interactive(True, WAVES_NAME),
+    ],
+)
 def test_leaving_during_a_drag_ends_it(bench, view, leave):
     bench.press(bench.center(2))
     leave(view)

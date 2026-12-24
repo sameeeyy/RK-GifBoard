@@ -121,6 +121,7 @@ class MainWindow(QMainWindow):
         self.lighting_panel = LightingPanel(
             lighting_store,
             lighting.phase,
+            lighting.ripples,
             ask_name or partial(self._ask_text, "Enregistrer un préréglage", "Nom du préréglage", "Enregistrer"),
             self._confirm,
         )
@@ -169,6 +170,7 @@ class MainWindow(QMainWindow):
         self.lighting_panel.changed.connect(lighting.update)
         lighting.state_changed.connect(self.lighting_panel.set_state)
         lighting.state_changed.connect(self._tell_light_error)
+        lighting.keys_refused.connect(self.lighting_panel.set_keys_refused)
         if tray:
             tray.open_wanted.connect(self.show_front)
             tray.switch_wanted.connect(self._switch_light)

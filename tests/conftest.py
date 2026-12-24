@@ -17,6 +17,21 @@ def no_real_keyboard(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_keys(monkeypatch):
+    """Aucun test ne doit pouvoir écouter les vraies frappes, sauf à remplacer d'abord les appels à Windows."""
+    from rk_gifboard import key_listener
+
+    start, register = key_listener.KeyListener.start, key_listener._register
+
+    def guarded(listener):
+        if key_listener._register is register:
+            raise AssertionError("un test a tenté d'écouter les vraies frappes")
+        return start(listener)
+
+    monkeypatch.setattr(key_listener.KeyListener, "start", guarded)
+
+
+@pytest.fixture(autouse=True)
 def no_real_credentials_or_network(monkeypatch):
     """Aucun test ne doit toucher au Gestionnaire d'identification ni à Internet."""
     import httpx

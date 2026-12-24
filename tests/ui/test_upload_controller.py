@@ -8,6 +8,7 @@ from rk_gifboard.protocol.discovery import DeviceInfo, Selection
 from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, LatestTransport, accept, reject
 from rk_gifboard.ui.lighting_controller import LightingController
 from rk_gifboard.ui.upload_controller import UploadController
+from tests.ui.test_lighting_controller import FakeListener
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
 IMAGES = (Image.new("RGB", (320, 172), "red"),)
@@ -238,7 +239,7 @@ class OneKeyboard:
         self.on_light = lambda: None
         self.rk = lambda: False
         self.lighting = LightingController(
-            lambda: Selection("ready", S98), lambda device: self.open("light"), lambda: self.rk()
+            lambda: Selection("ready", S98), lambda device: self.open("light"), lambda: self.rk(), FakeListener
         )
         self.freeing = threading.Event()
         self.controller = UploadController(

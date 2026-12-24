@@ -28,6 +28,8 @@ LIGHTING = {
 
 LIGHTING_ERROR = "L'éclairage s'est arrêté à cause d'une erreur imprévue. Rallumez-le."
 
+KEYS_REFUSED = "Windows refuse la lecture des touches : cliquez sur le clavier dessiné pour voir l'effet."
+
 NETWORK_FILE = "Ce fichier est sur le réseau : ouvrez-le depuis la fenêtre."
 
 

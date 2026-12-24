@@ -21,7 +21,7 @@ _WHITE: Color = (255, 255, 255)
 _UNPAINTED: tuple[Color, ...] = ((0, 0, 0),) * len(KEYS)
 _BRUSH: Color = (255, 180, 84)
 _SIZE = LightSettings.size
-_NO_GROUND = "none"
+NO_GROUND = "none"
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class Look:
     direction: str
     # Ne servent qu'à l'effet réactif
     size: int = _SIZE
-    ground: str = _NO_GROUND  # ou « keys », ou une ambiance
+    ground: str = NO_GROUND  # ou « keys », ou une ambiance
 
 
 def default_look(effect: str) -> Look:
@@ -152,7 +152,7 @@ def _looks(data: object) -> dict[str, Look]:
             continue
         ground = value.get("ground")
         if ground not in (PAINTED, *EFFECTS):
-            ground = _NO_GROUND
+            ground = NO_GROUND
         looks[effect] = Look(checked.colors, checked.direction, _size(value.get("size")), ground)
     return looks
 
