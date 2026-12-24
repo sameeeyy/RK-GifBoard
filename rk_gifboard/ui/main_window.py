@@ -5,12 +5,15 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QColorDialog,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
@@ -28,7 +31,8 @@ from PySide6.QtWidgets import (
 from .. import messages
 from ..history import UploadHistory
 from ..library.store import LibraryError, LibraryStore
-from ..media.animation import Animation, Edit, render, still
+from ..lighting.store import LightingStore
+from ..media.animation import Animation, Color, Edit, render, still
 from ..media.convert import from_rgb565, to_rgb565
 from ..media.importer import IMAGE_SUFFIXES, VIDEO_SUFFIXES, MediaError, load_media
 from ..protocol.discovery import Selection
@@ -38,6 +42,8 @@ from ..settings import Settings
 from .editor import EditorPanel
 from .gif_search import GifSearchPanel
 from .library_panel import LibraryPanel
+from .lighting_controller import LightingController
+from .lighting_panel import LightingPanel
 from .preview import DeckView, FilmStrip, Player
 from .settings_dialog import SettingsDialog
 from .tasks import LatestTask
@@ -91,16 +97,28 @@ class MainWindow(QMainWindow):
         history: UploadHistory,
         settings: Settings,
         library: LibraryStore,
+        lighting: LightingController,
+        lighting_store: LightingStore,
         confirm: Callable[[str, str], bool] | None = None,
         ask_name: Callable[[str], str] | None = None,
+        choose_color: Callable[[Color], Color | None] | None = None,
     ):
         super().__init__()
         self.controller = controller
         self.history = history
         self.settings = settings
         self.library = library
+        self.lighting = lighting
         self._confirm = confirm or self._ask
-        self._ask_name = ask_name or self._ask_text
+        self._ask_name = ask_name or partial(
+            self._ask_text, "Garder dans la bibliothèque", "Nom de l'animation", "Garder"
+        )
+        self.lighting_panel = LightingPanel(
+            lighting_store,
+            lighting.phase,
+            ask_name or partial(self._ask_text, "Enregistrer un préréglage", "Nom du préréglage", "Enregistrer"),
+            choose_color or self._ask_color,
+        )
         self.animation: Animation | None = None
         self.clip: Clip | None = None
         self._stale = False
@@ -138,10 +156,16 @@ class MainWindow(QMainWindow):
         controller.progress.connect(self._on_progress)
         controller.finished.connect(self._on_finished)
         controller.failed.connect(self._on_failed)
+        self.lighting_panel.switched.connect(self._on_light_switched)
+        self.lighting_panel.changed.connect(lighting.update)
+        lighting.state_changed.connect(self.lighting_panel.set_state)
         self._device_timer = QTimer(self, interval=2000)
         self._device_timer.timeout.connect(self.refresh_device)
         self._device_timer.start()
         self.refresh_device()
+        # Après la recherche du logiciel RK, pour ne pas écrire en même temps que lui.
+        if self.lighting_panel.state.restore:
+            self.lighting_panel.set_on(True)
 
     # --- Construction ---
 
@@ -225,6 +249,7 @@ class MainWindow(QMainWindow):
             ("themes", "Thèmes", self.theme_panel),
             ("online", "GIF en ligne", self.gif_panel),
             ("library", "Bibliothèque", self.library_panel),
+            ("lighting", "Éclairage", self.lighting_panel),
         ):
             button = QPushButton(text, objectName="nav", checkable=True)
             button.setFixedWidth(130)
@@ -238,7 +263,6 @@ class MainWindow(QMainWindow):
         middle.setSpacing(0)
         middle.addLayout(navigation)
         middle.addWidget(self.pages, 1)
-        self.show_page("editor")
 
         self.summary_label = QLabel(objectName="summary")
         self.reason_label = QLabel(objectName="muted")
@@ -257,8 +281,8 @@ class MainWindow(QMainWindow):
         texts.setSpacing(3)
         for widget in (self.summary_label, self.reason_label, self.progress, self.message_label):
             texts.addWidget(widget)
-        footer = QWidget(objectName="footer")
-        line = QHBoxLayout(footer)
+        self.footer = QWidget(objectName="footer")
+        line = QHBoxLayout(self.footer)
         line.setContentsMargins(24, 14, 24, 14)
         line.setSpacing(18)
         line.addLayout(texts, 1)
@@ -272,8 +296,9 @@ class MainWindow(QMainWindow):
         page.setSpacing(0)
         page.addLayout(header)
         page.addLayout(middle, 1)
-        page.addWidget(footer)
+        page.addWidget(self.footer)
         self.setCentralWidget(central)
+        self.show_page("editor")
         # Jamais un bouton d'envoi au départ : la touche Espace le déclencherait.
         self.open_button.setFocus()
         for widget in (self.editor, self.play_button, self.preview.knob):
@@ -289,6 +314,12 @@ class MainWindow(QMainWindow):
             page.activate()
         elif page is self.library_panel:
             page.refresh()
+        self._refresh_footer()
+
+    def _refresh_footer(self) -> None:
+        """La barre d'envoi ne sert pas sur la page Éclairage, sauf pour suivre un envoi en cours."""
+        lighting = self.pages.currentWidget() is self.lighting_panel
+        self.footer.setVisible(not lighting or self._sent_digest is not None)
 
     def _open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
@@ -333,12 +364,12 @@ class MainWindow(QMainWindow):
         self.keep_button.setEnabled(True)
         self._say(str(error) if isinstance(error, LibraryError) else "Enregistrement impossible.", "bad")
 
-    def _ask_text(self, suggested: str) -> str:
+    def _ask_text(self, title: str, label: str, accept: str, suggested: str) -> str:
         dialog = QInputDialog(self)
-        dialog.setWindowTitle("Garder dans la bibliothèque")
-        dialog.setLabelText("Nom de l'animation")
+        dialog.setWindowTitle(title)
+        dialog.setLabelText(label)
         dialog.setTextValue(suggested)
-        dialog.setOkButtonText("Garder")
+        dialog.setOkButtonText(accept)
         dialog.setCancelButtonText("Annuler")
         return dialog.textValue() if dialog.exec() else ""
 
@@ -461,6 +492,7 @@ class MainWindow(QMainWindow):
         if not self.controller.busy:
             self._selection = self.controller.device_source()
             self._rk_running = self.controller.rk_software_running()
+            self.lighting.set_rk_running(self._rk_running)
             self._refresh()
 
     def _blocked_reason(self) -> str:
@@ -485,6 +517,7 @@ class MainWindow(QMainWindow):
         self.send_button.setVisible(self._sent_digest is None)
         self.cancel_button.setVisible(self._sent_digest is not None)
         self.progress.setVisible(self._sent_digest is not None)
+        self._refresh_footer()
         count = self.history.count
         self.count_label.setText(f"{count} envoi{'s' if count > 1 else ''} réussi{'s' if count > 1 else ''}")
         self.count_label.setToolTip("Chaque envoi use un peu la mémoire du clavier.")
@@ -575,6 +608,18 @@ class MainWindow(QMainWindow):
         if self._closing:
             self.close()
 
+    # --- Éclairage ---
+
+    def _on_light_switched(self, on: bool) -> None:
+        if on:
+            self.lighting.start(self.lighting_panel.settings())
+        else:
+            self.lighting.stop()
+
+    def _ask_color(self, color: Color) -> Color | None:
+        chosen = QColorDialog.getColor(QColor(*color), self, "Choisir une couleur")
+        return (chosen.red(), chosen.green(), chosen.blue()) if chosen.isValid() else None
+
     # --- Divers ---
 
     def _say(self, text: str, tone: str = "") -> None:
@@ -595,6 +640,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if not self.controller.busy:
             self.gif_panel.stop()
+            self.lighting.close()
             event.accept()
             return
         event.ignore()

@@ -68,6 +68,12 @@ class LightingEngine:
         self._reported = _OFF
         self._next_image = -math.inf
 
+    @property
+    def wanted(self) -> bool:
+        """Allumé par l'utilisateur, et pas arrêté depuis par une erreur imprévue."""
+        with self._changed:
+            return self._wanted
+
     def start(self, settings: LightSettings) -> None:
         with self._changed:
             if self._closing:

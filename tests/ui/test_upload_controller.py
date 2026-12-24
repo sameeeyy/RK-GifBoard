@@ -3,8 +3,10 @@ import threading
 import pytest
 from PIL import Image
 
+from rk_gifboard.lighting.settings import LightSettings
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
-from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, accept, reject
+from rk_gifboard.protocol.transport import DeviceGone, FakeTransport, LatestTransport, accept, reject
+from rk_gifboard.ui.lighting_controller import LightingController
 from rk_gifboard.ui.upload_controller import UploadController
 
 S98 = DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)
@@ -104,3 +106,211 @@ def test_set_time_sends_one_packet(bench, qtbot):
         assert bench.controller.set_time(S98)
     assert signal.args == ["time"]
     assert [r[1] for r in bench.transport.sent] == [0x0B]
+
+
+# --- Partage du clavier avec l'éclairage ---
+
+
+class Shared:
+    """Note l'ordre des étapes d'un envoi et le fil de chacune."""
+
+    def __init__(self, script=accept):
+        self.log, self.threads = [], set()
+        self.selection, self.rk, self.freed = Selection("ready", S98), False, True
+        self.transport = FakeTransport(script)
+        self.transport.close = lambda: self.note("close")
+        self.open_error = self.free_error = self.back_error = None
+        self.controller = UploadController(
+            lambda: self.selection,
+            self.open,
+            rk_software_running=lambda: self.rk,
+            sleep=lambda s: None,
+            free_keyboard=self.free,
+            give_back=self.give_back,
+        )
+
+    def note(self, step, error=None):
+        self.log.append(step)
+        self.threads.add(threading.current_thread())
+        if error:
+            raise error
+
+    def open(self, device):
+        self.note("open", self.open_error)
+        return self.transport
+
+    def free(self):
+        self.note("free", self.free_error)
+        return self.freed
+
+    def give_back(self):
+        # Encore occupé : un envoi suivant ne peut pas demander le clavier avant qu'il soit rendu.
+        assert self.controller.busy
+        self.note("give_back", self.back_error)
+
+    def run(self, qtbot, images=IMAGES):
+        """Un envoi complet. Rend le résultat, réussite ou échec."""
+        results = []
+        self.controller.finished.connect(results.append)
+        self.controller.failed.connect(results.append)
+        assert self.controller.start(images, 1000, S98)
+        qtbot.waitUntil(lambda: bool(results))
+        assert not self.controller.busy
+        return results
+
+
+@pytest.mark.parametrize("ending", ["done", "rejected", "cancelled", "unplugged", "internal"])
+def test_keyboard_is_freed_then_given_back(qtbot, ending):
+    def script(i, report):
+        if i == 20:
+            if ending == "cancelled":
+                shared.controller.cancel()
+            elif ending == "unplugged":
+                raise DeviceGone()
+            elif ending == "internal":
+                raise RuntimeError("imprévu")
+        return (reject if ending == "rejected" and i >= 20 else accept)(i, report)
+
+    shared = Shared(script)
+    assert shared.run(qtbot) == [ending]
+    assert shared.log == ["free", "open", "close", "give_back"]
+    assert len(shared.threads) == 1 and threading.main_thread() not in shared.threads
+
+
+@pytest.mark.parametrize(
+    "change, reason",
+    [({"rk": True}, "rk_running"), ({"selection": Selection("absent", None)}, "changed")],
+)
+def test_keyboard_is_given_back_after_a_refusal(qtbot, change, reason):
+    shared = Shared()
+    vars(shared).update(change)
+    assert shared.run(qtbot) == [reason]
+    assert shared.log == ["free", "give_back"]
+
+
+def test_keyboard_is_given_back_when_opening_fails(qtbot):
+    shared = Shared()
+    shared.open_error = DeviceGone()
+    assert shared.run(qtbot) == ["open"]
+    assert shared.log == ["free", "open", "give_back"]
+
+
+def test_upload_refused_when_lighting_does_not_release(qtbot):
+    shared = Shared()
+    shared.freed = False
+    assert shared.run(qtbot) == ["lighting"]
+    assert shared.log == ["free", "give_back"]
+    assert shared.transport.sent == []
+
+
+def test_error_while_freeing_opens_nothing(qtbot):
+    shared = Shared()
+    shared.free_error = RuntimeError("imprévu")
+    assert shared.run(qtbot) == ["internal"]
+    assert shared.log == ["free", "give_back"]
+
+
+def test_error_before_freeing_still_gives_back_once(qtbot):
+    shared = Shared()
+    assert shared.run(qtbot, (Image.new("RGB", (5, 5)),)) == ["internal"]
+    assert shared.log == ["give_back"]
+
+
+def test_error_while_giving_back_does_not_hide_the_result(qtbot):
+    shared = Shared()
+    shared.back_error = RuntimeError("imprévu")
+    assert shared.run(qtbot) == ["done"]
+
+
+def test_set_time_also_frees_the_keyboard(qtbot):
+    shared = Shared()
+    with qtbot.waitSignal(shared.controller.finished) as signal:
+        assert shared.controller.set_time(S98)
+    assert signal.args == ["time"]
+    assert shared.log == ["free", "open", "close", "give_back"]
+
+
+class OneKeyboard:
+    """Un seul clavier pour l'éclairage et l'écran : l'ouvrir deux fois à la fois est une erreur."""
+
+    def __init__(self):
+        self.lock, self.opened_by, self.history = threading.Lock(), None, []
+        self.on_light = lambda: None
+        self.lighting = LightingController(lambda: Selection("ready", S98), lambda device: self.open("light"))
+        self.freeing = threading.Event()
+        self.controller = UploadController(
+            lambda: Selection("ready", S98),
+            lambda device: self.open("screen"),
+            rk_software_running=lambda: False,
+            sleep=lambda s: None,
+            free_keyboard=self.free,
+            give_back=self.lighting.resume,
+        )
+
+    def free(self):
+        self.freeing.set()
+        return self.lighting.release()
+
+    def open(self, user):
+        with self.lock:
+            assert self.opened_by is None, f"{user} ouvre le clavier déjà pris par {self.opened_by}"
+            self.opened_by = user
+            self.history.append(user)
+        transport = FakeTransport() if user == "screen" else LatestTransport()
+        send, close = transport.send, transport.close
+
+        def checked_send(report):
+            assert self.opened_by == user
+            if user == "light":
+                self.on_light()
+            send(report)
+
+        def checked_close():
+            close()
+            self.opened_by = None
+
+        transport.send, transport.close = checked_send, checked_close
+        return transport
+
+
+@pytest.fixture
+def one_keyboard(qtbot):
+    one = OneKeyboard()
+    yield one
+    one.on_light = lambda: None
+    one.lighting.close()
+    assert one.opened_by is None
+
+
+def hold_a_light_write(one):
+    """Allume et bloque une écriture. Rend l'événement qui la laisse finir."""
+    writing, release = threading.Event(), threading.Event()
+
+    def hold():
+        writing.set()
+        release.wait(10)
+
+    one.on_light = hold
+    one.lighting.start(LightSettings("waves", ((255, 0, 0),)))
+    assert writing.wait(5)
+    return release
+
+
+def test_upload_during_a_light_write_succeeds(one_keyboard, qtbot):
+    release = hold_a_light_write(one_keyboard)
+    with qtbot.waitSignal(one_keyboard.controller.finished) as signal:
+        assert one_keyboard.controller.start(IMAGES, 1000, S98)
+        assert one_keyboard.freeing.wait(5)
+        assert one_keyboard.history == ["light"]
+        release.set()
+    assert signal.args == ["done"]
+    qtbot.waitUntil(lambda: one_keyboard.history == ["light", "screen", "light"])
+
+
+def test_light_comes_back_after_a_write_that_never_let_go(one_keyboard, qtbot):
+    release = hold_a_light_write(one_keyboard)
+    with qtbot.waitSignal(one_keyboard.controller.failed) as signal:
+        assert one_keyboard.controller.start(IMAGES, 1000, S98)
+    assert signal.args == ["lighting"]
+    release.set()
+    qtbot.waitUntil(lambda: one_keyboard.history == ["light", "light"])

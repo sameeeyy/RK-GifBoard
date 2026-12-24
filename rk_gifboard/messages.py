@@ -11,6 +11,7 @@ FAILURES = {
     "open": "Impossible d'ouvrir le clavier (débranché, ou utilisé par un autre programme ?). Rien n'a été envoyé.",
     "changed": "Le clavier n'est plus le même qu'au moment du clic. Rien n'a été envoyé.",
     "rk_running": f"{RK_RUNNING} Rien n'a été envoyé.",
+    "lighting": "L'éclairage n'a pas libéré le clavier. Rien n'a été envoyé.",
     "internal": "Une erreur imprévue a arrêté l'envoi. Débranchez puis rebranchez le clavier avant de réessayer.",
 }
 

@@ -11,11 +11,13 @@ from PySide6.QtGui import QDropEvent
 import rk_gifboard
 from rk_gifboard.history import UploadHistory
 from rk_gifboard.library.store import LibraryStore
+from rk_gifboard.lighting.store import LightingStore
 from rk_gifboard.media.animation import Animation, Frame
 from rk_gifboard.protocol.discovery import DeviceInfo, Selection
-from rk_gifboard.protocol.transport import FakeTransport, accept, reject
+from rk_gifboard.protocol.transport import FakeTransport, LatestTransport, accept, reject
 from rk_gifboard.settings import KeyStore, Settings
 from rk_gifboard.ui.cards import plain_tooltip
+from rk_gifboard.ui.lighting_controller import LightingController
 from rk_gifboard.ui.main_window import MainWindow
 from rk_gifboard.ui.upload_controller import UploadController
 
@@ -37,24 +39,53 @@ class Bench:
         self.transport, self.opened, self.answer, self.questions = FakeTransport(), [], True, []
         self.name = ""
         self.history = UploadHistory(tmp_path / "history.json")
+        self.folder, self.lights, self.color = tmp_path, [], None
+        self.light_store = LightingStore(tmp_path / "lighting.json")
+        self.open_window()
+
+    def open_window(self):
+        self.lighting = LightingController(lambda: self.selection, self.open_light)
         controller = UploadController(
-            lambda: self.selection, self.open, rk_software_running=lambda: self.rk, sleep=lambda s: None
+            lambda: self.selection,
+            self.open,
+            rk_software_running=lambda: self.rk,
+            sleep=lambda s: None,
+            free_keyboard=self.lighting.release,
+            give_back=self.lighting.resume,
         )
-        settings = Settings(tmp_path / "settings.json", KeyStore(NoKeys()))
+        settings = Settings(self.folder / "settings.json", KeyStore(NoKeys()))
         self.window = MainWindow(
             controller,
             self.history,
             settings,
-            LibraryStore(tmp_path / "library", trash=lambda path: path.unlink()),
+            LibraryStore(self.folder / "library", trash=lambda path: path.unlink()),
+            self.lighting,
+            self.light_store,
             confirm=self.confirm,
             ask_name=lambda suggested: self.name or suggested,
+            choose_color=lambda color: self.color,
         )
-        qtbot.addWidget(self.window)
+        self.qtbot.addWidget(self.window)
         self.window.show()
 
     def open(self, device):
+        assert all(light.closed for light in self.lights), "clavier encore pris par l'éclairage"
         self.opened.append(device)
         return self.transport
+
+    def open_light(self, device):
+        self.lights.append(LatestTransport())
+        return self.lights[-1]
+
+    @property
+    def lit(self):
+        """L'éclairage écrit en ce moment sur le clavier simulé."""
+        return bool(self.lights) and not self.lights[-1].closed and self.lights[-1].count > 0
+
+    def turn_on(self):
+        self.window.show_page("lighting")
+        self.window.lighting_panel.switch.click()
+        self.qtbot.waitUntil(lambda: self.lit)
 
     def confirm(self, title, text):
         self.questions.append(text)
@@ -95,7 +126,9 @@ class Bench:
 
 @pytest.fixture
 def bench(qtbot, tmp_path):
-    return Bench(qtbot, tmp_path)
+    bench = Bench(qtbot, tmp_path)
+    yield bench
+    bench.lighting.close()
 
 
 def test_one_click_sends_the_animation_once(bench):
@@ -413,3 +446,148 @@ def test_very_long_image_can_still_fill_the_screen(bench):
     bench.window.editor.fill_button.click()
     assert bench.window.preview.knob.value() == bench.window.editor.zoom.value() > 1600
     bench.qtbot.waitUntil(lambda: bench.window.clip.images[0].getpixel((160, 0)) == (255, 0, 0))
+
+
+# --- Éclairage ---
+
+
+def light_thread():
+    return "eclairage" in [thread.name for thread in threading.enumerate()]
+
+
+def test_switch_turns_the_light_on_and_off(bench):
+    panel = bench.window.lighting_panel
+    bench.turn_on()
+    panel.switch.click()
+    assert bench.lights[-1].closed
+    bench.qtbot.waitUntil(lambda: bench.lighting._state == ("off", ""))
+    assert not panel.is_on() and len(bench.lights) == 1
+
+
+def test_settings_reach_the_lit_keyboard(bench):
+    bench.turn_on()
+    bench.window.lighting_panel.brightness.setValue(0)
+    bench.qtbot.waitUntil(lambda: not any(bench.lights[0].last[8:386]))
+    assert len(bench.lights) == 1
+
+
+def test_page_dialogs_come_from_the_window(bench):
+    panel = bench.window.lighting_panel
+    bench.name, bench.color = "Mon aurore", (1, 2, 3)
+    panel.color_buttons[0].click()
+    panel.save_button.click()
+    assert panel.settings().colors[0] == (1, 2, 3)
+    assert list(panel.state.presets) == ["Mon aurore"]
+
+
+def test_footer_is_hidden_on_the_lighting_page_except_while_sending(bench):
+    reached, release = bench.pause_at(20)
+    window = bench.window
+    bench.load()
+    assert window.footer.isVisible()
+    window.show_page("lighting")
+    assert not window.footer.isVisible()
+    window.refresh_device()
+    assert not window.footer.isVisible()
+    window.show_page("editor")
+    assert window.footer.isVisible()
+    with bench.qtbot.waitSignal(window.controller.finished):
+        bench.click()
+        assert reached.wait(5)
+        window.show_page("lighting")
+        assert window.footer.isVisible() and window.cancel_button.isVisible()
+        release.set()
+    bench.qtbot.waitUntil(lambda: not window.footer.isVisible())
+    window.show_page("editor")
+    assert window.footer.isVisible() and "Envoyé" in window.message_label.text()
+
+
+def test_light_pauses_during_an_upload_then_comes_back(bench):
+    reached, release = bench.pause_at(20)
+    panel = bench.window.lighting_panel
+    bench.load()
+    bench.turn_on()
+    bench.window.show_page("editor")
+    with bench.qtbot.waitSignal(bench.window.controller.finished) as signal:
+        bench.click()
+        assert reached.wait(5)
+        bench.qtbot.waitUntil(lambda: "pause" in panel.status.text())
+        assert panel.is_on() and not bench.lit
+        release.set()
+    assert signal.args == ["done"]
+    bench.qtbot.waitUntil(lambda: bench.lit and panel.status.text() == "")
+    assert len(bench.lights) == 2 and panel.is_on()
+
+
+def test_light_turned_on_during_an_upload_waits_for_its_end(bench):
+    reached, release = bench.pause_at(20)
+    panel = bench.window.lighting_panel
+    bench.load()
+    with bench.qtbot.waitSignal(bench.window.controller.finished):
+        bench.click()
+        assert reached.wait(5)
+        panel.switch.click()
+        bench.qtbot.waitUntil(lambda: "pause" in panel.status.text())
+        assert bench.lights == []
+        release.set()
+    bench.qtbot.waitUntil(lambda: bench.lit)
+
+
+def test_rk_software_state_reaches_the_engine(bench):
+    panel = bench.window.lighting_panel
+    bench.turn_on()
+    bench.rk = True
+    bench.window.refresh_device()
+    bench.qtbot.waitUntil(lambda: "logiciel RK" in panel.status.text())
+    assert bench.lights[-1].closed and panel.is_on()
+    bench.rk = False
+    bench.window.refresh_device()
+    bench.qtbot.waitUntil(lambda: bench.lit)
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_light_restarts_at_launch_only_if_ticked(bench, restore):
+    bench.window.lighting_panel.restore_box.setChecked(restore)
+    bench.window.show_page("lighting")
+    bench.window.close()
+    bench.open_window()
+    assert bench.window.lighting_panel.is_on() == restore == light_thread()
+    if restore:
+        bench.qtbot.waitUntil(lambda: bench.lit)
+    assert len(bench.lights) == restore
+
+
+def test_light_restored_at_launch_respects_the_rk_software(bench):
+    bench.window.lighting_panel.restore_box.setChecked(True)
+    bench.window.show_page("lighting")
+    bench.window.close()
+    bench.rk = True
+    bench.open_window()
+    bench.qtbot.waitUntil(lambda: "logiciel RK" in bench.window.lighting_panel.status.text())
+    assert bench.lights == []
+
+
+def test_closing_turns_the_light_off(bench):
+    bench.turn_on()
+    bench.window.close()
+    assert not bench.window.isVisible() and bench.questions == []
+    assert bench.lights[-1].closed and not light_thread()
+
+
+def test_closing_during_an_upload_never_turns_the_light_back_on(bench):
+    reached, release = bench.pause_at(20)
+    bench.load()
+    bench.turn_on()
+    bench.window.show_page("editor")
+    bench.click()
+    assert reached.wait(5)
+    bench.answer = False
+    bench.window.close()
+    assert bench.window.isVisible() and light_thread()
+    bench.answer = True
+    bench.window.close()
+    assert bench.window.isVisible()
+    release.set()
+    bench.qtbot.waitUntil(lambda: not bench.window.isVisible())
+    assert bench.transport.sent[-1][8] == 0x80 and bench.transport.closed
+    assert len(bench.lights) == 1 and bench.lights[0].closed and not light_thread()

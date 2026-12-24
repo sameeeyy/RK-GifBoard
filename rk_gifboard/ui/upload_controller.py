@@ -25,6 +25,11 @@ class _Refused(Exception):
 
 
 class UploadController(QObject):
+    """Le fil de l'envoi appelle `free_keyboard` avant d'ouvrir le clavier, et `give_back` une seule fois à la fin.
+
+    `give_back` suit toute tentative, même refusée ou arrêtée avant `free_keyboard`.
+    """
+
     progress = Signal(int, int)
     finished = Signal(str)  # "done", "cancelled" ou "time"
     failed = Signal(str)  # une clé de messages.FAILURES
@@ -35,6 +40,8 @@ class UploadController(QObject):
         transport_factory: Callable[[DeviceInfo], Transport],
         rk_software_running: Callable[[], bool] = discovery.rk_software_running,
         sleep: Callable[[float], None] = time.sleep,
+        free_keyboard: Callable[[], bool] = lambda: True,  # faux si le clavier reste pris
+        give_back: Callable[[], None] = lambda: None,
         parent: QObject | None = None,
     ):
         super().__init__(parent)
@@ -42,6 +49,8 @@ class UploadController(QObject):
         self.rk_software_running = rk_software_running
         self._transport_factory = transport_factory
         self._sleep = sleep
+        self._free_keyboard = free_keyboard
+        self._give_back = give_back
         self._cancel = threading.Event()
         self.busy = False
 
@@ -86,10 +95,18 @@ class UploadController(QObject):
             value = "unplugged"
         except Exception:
             log.exception("Erreur imprévue pendant l'envoi")
+        # Le clavier est fermé ici, quelle que soit la fin. Rendu avant que l'envoi suivant puisse le demander.
+        try:
+            self._give_back()
+        except Exception:
+            log.exception("Clavier non rendu à l'éclairage")
         self.busy = False
         signal.emit(value)
 
     def _opened(self, device: DeviceInfo) -> "_Opened":
+        # Avant les vérifications : l'attente peut durer 2 secondes.
+        if not self._free_keyboard():
+            raise _Refused("lighting")
         # La situation a pu changer depuis le clic.
         if self.rk_software_running():
             raise _Refused("rk_running")
