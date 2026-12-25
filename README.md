@@ -8,6 +8,16 @@ RK GifBoard replaces the screen part of the RK software and adds its own light a
 
 This is an independent project, not affiliated with Royal Kludge. The application's interface is in French.
 
+![Aurora, fire and reactive effects on the drawn keyboard](docs/images/effects.webp)
+
+| Editor | Lighting |
+|---|---|
+| ![Editor page: preview of the keyboard's screen, film strip and framing settings](docs/images/editor.png) | ![Lighting page: aurora effect on the drawn keyboard, colours and settings](docs/images/lighting.png) |
+| **Themes** | **Reactive effect** |
+| ![Themes page: Aurora, Waves, Neon and Particles](docs/images/themes.png) | ![Lighting page: waves spreading from the keys that were struck](docs/images/reactive.png) |
+
+These pictures come from the application with a simulated keyboard.
+
 ## Install
 
 On 64-bit Windows, download the ZIP file from the [latest release](https://github.com/sameeeyy/RK-GifBoard/releases/latest), extract it, and open `RK GifBoard.exe`. Python is not needed. Keep the whole `RK GifBoard` folder together.
@@ -198,7 +208,7 @@ After installing from source:
 | `rk_gifboard/ui` | window, pages and the icon near the clock |
 | `tests` | tests, organised like the code |
 | `packaging` | icon and Windows program build |
-| `docs` | [design and protocol](docs/conception.md) (in French), [implementation plan](docs/plan-de-realisation.md), [lighting design](docs/conception-eclairage.md), [lighting plan](docs/plan-eclairage.md), [1.2 design](docs/conception-eclairage-2.md) and [1.2 plan](docs/plan-eclairage-2.md) |
+| `docs` | README pictures, [design and protocol](docs/conception.md) (in French), [implementation plan](docs/plan-de-realisation.md), [lighting design](docs/conception-eclairage.md), [lighting plan](docs/plan-eclairage.md), [1.2 design](docs/conception-eclairage-2.md) and [1.2 plan](docs/plan-eclairage-2.md) |
 
 ## License
 
