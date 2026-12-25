@@ -1057,6 +1057,58 @@ def test_close_hides_while_the_light_is_on(tray_bench):
     assert bench.light_store.load().tray_explained
 
 
+def test_opens_near_the_clock_without_a_window(tray_bench):
+    window = tray_bench.window
+    window.hide()
+    window.open_near_clock()
+    tray_bench.qtbot.wait(50)
+    assert not window.isVisible() and tray_bench.opened == []
+    assert window.windowHandle() is not None  # sinon la fin de session de Windows ne serait pas annoncée
+    tray_bench.tray.open_wanted.emit()
+    assert window.isVisible()
+
+
+@pytest.mark.parametrize("comes_back", [True, False])
+def test_waits_for_the_notification_area_then_shows_the_window(tray_bench, monkeypatch, comes_back):
+    """À l'ouverture de session, la barre des tâches peut arriver après le programme."""
+    monkeypatch.setattr(main_window, "_TRAY_WAIT_S", 0.3)
+    monkeypatch.setattr(main_window, "_TRAY_RETRY_MS", 20)
+    window, tray_bench.tray.usable = tray_bench.window, False
+    window.hide()
+    window.open_near_clock()
+    assert not window.isVisible()
+    tray_bench.tray.usable = comes_back
+    if comes_back:
+        tray_bench.qtbot.wait(500)
+        assert not window.isVisible()
+    else:
+        tray_bench.qtbot.waitUntil(window.isVisible)
+
+
+def test_shows_the_window_at_once_without_a_tray_icon(bench):
+    bench.window.hide()
+    bench.window.open_near_clock()
+    assert bench.window.isVisible()
+
+
+def test_quitting_while_waiting_for_the_notification_area(tray_bench, monkeypatch):
+    monkeypatch.setattr(main_window, "_TRAY_WAIT_S", 0.05)
+    monkeypatch.setattr(main_window, "_TRAY_RETRY_MS", 20)
+    tray_bench.tray.usable = False
+    tray_bench.window.hide()
+    tray_bench.window.open_near_clock()
+    tray_bench.window.quit()
+    tray_bench.qtbot.wait(200)
+    assert tray_bench.gone() and not tray_bench.window.isVisible()
+
+
+def test_refused_startup_is_explained(bench):
+    bench.window.show_page("lighting")
+    bench.window.lighting_panel.startup_refused.emit()
+    assert bench.window.message_label.text() == messages.STARTUP_REFUSED
+    assert bench.window.footer.isVisible()
+
+
 def test_explanation_is_not_repeated_at_the_next_launch(tray_bench):
     state = tray_bench.light_store.load()
     state.tray_explained = True

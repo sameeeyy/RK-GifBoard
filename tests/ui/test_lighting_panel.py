@@ -34,12 +34,13 @@ class Bench:
         self.suggested = []
         self.answer = False
         self.questions = []
+        self.startup = None
         self.open()
 
     def open(self):
         self.phase = Phase(lambda: self.time)
         self.ripples = Ripples(self.phase)
-        self.panel = LightingPanel(self.store, self.phase, self.ripples, self.ask_name, self.confirm)
+        self.panel = LightingPanel(self.store, self.phase, self.ripples, self.ask_name, self.confirm, self.startup)
         self.switched, self.changed = [], []
         self.panel.switched.connect(self.switched.append)
         self.panel.changed.connect(self.changed.append)
@@ -1093,6 +1094,60 @@ def test_current_settings_win_over_the_saved_look(bench, panel):
     old = {"aurora": Look((BLUE,), "left")}
     bench.store.save(LightingState(panel.settings(), {}, False, False, old))
     assert bench.open().settings().colors == EFFECTS["aurora"].colors
+
+
+class FakeStartup:
+    """Démarrage de Windows simulé."""
+
+    def __init__(self, on=False, refuses=False):
+        self.on, self.refuses, self.asked = on, refuses, []
+
+    def enabled(self):
+        return self.on
+
+    def set(self, on):
+        self.asked.append(on)
+        if self.refuses:
+            raise PermissionError(5, "Accès refusé")
+        self.on = on
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_startup_box_shows_what_windows_does(bench, on):
+    bench.startup = FakeStartup(on)
+    panel = bench.open()
+    assert panel.startup_box.isEnabled() and panel.startup_box.isChecked() == on
+    panel.startup_box.click()
+    assert bench.startup.on is not on and panel.startup_box.isChecked() is not on
+    panel.startup_box.click()
+    assert bench.startup.asked == [not on, on] and panel.startup_box.isChecked() == on
+    assert not bench.file.exists()  # Windows seul le retient
+
+
+def test_startup_box_follows_a_change_made_in_windows(bench):
+    bench.startup = FakeStartup(on=True)
+    panel = bench.open()
+    panel.show()
+    panel.hide()
+    bench.startup.on = False
+    panel.show()
+    assert not panel.startup_box.isChecked() and bench.startup.asked == []
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_startup_box_goes_back_when_windows_refuses(bench, on):
+    bench.startup = FakeStartup(on, refuses=True)
+    panel = bench.open()
+    refusals = []
+    panel.startup_refused.connect(lambda: refusals.append(1))
+    panel.startup_box.click()
+    assert panel.startup_box.isChecked() == on and refusals == [1] and bench.startup.asked == [not on]
+
+
+def test_startup_box_is_off_and_explained_without_the_built_program(panel):
+    panel.show()
+    assert not panel.startup_box.isEnabled() and not panel.startup_box.isChecked()
+    assert "RK GifBoard.exe" in panel.startup_box.toolTip()
 
 
 def test_nothing_is_written_without_a_change(bench, panel):

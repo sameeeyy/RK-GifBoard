@@ -1,5 +1,6 @@
 """Page « Éclairage »."""
 
+import logging
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -27,12 +28,15 @@ from ..lighting.reactive import Ripples
 from ..lighting.settings import PAINTED, REACTIVE, Layer, LightSettings, Phase, render
 from ..lighting.store import NO_GROUND, LightingStore, Look, clean_name, default_look
 from ..media.animation import Color
+from ..startup import Startup
 from .cards import plain_tooltip
 from .color_picker import ColorPicker
 from .keyboard_view import PAINT_NAME, WAVES_NAME, KeyboardView
 from .paint_tools import PaintTools
 from .reactive_controls import ReactiveControls
 from .widgets import LABEL_WIDTH, ColorButton, PaletteButton, Switch, TickBox, small_button
+
+log = logging.getLogger(__name__)
 
 _PREVIEW_MS = 40  # même rythme que le clavier
 _SAVE_MS = 500
@@ -53,6 +57,7 @@ class LightingPanel(QWidget):
 
     switched = Signal(bool)  # choix de l'utilisateur, jamais un état du moteur
     changed = Signal(object)  # LightSettings
+    startup_refused = Signal()  # Windows n'a pas voulu changer ses programmes de démarrage
 
     def __init__(
         self,
@@ -61,6 +66,7 @@ class LightingPanel(QWidget):
         ripples: Ripples,  # frappes du clavier et clics sur le dessin, que le moteur lit aussi
         ask_name: Callable[[str], str],  # nom proposé -> nom choisi, vide si annulé
         confirm: Callable[[str, str], bool],  # titre et question -> oui ou non
+        startup: Startup | None = None,  # None : hors du programme construit, ou en simulation
     ):
         super().__init__()
         self._store = store
@@ -68,6 +74,7 @@ class LightingPanel(QWidget):
         self._ripples = ripples
         self._ask_name = ask_name
         self._confirm = confirm
+        self._startup = startup
         self.state = store.load()
         self._selected = 0  # pastille que le sélecteur modifie
         self._steps: deque[tuple[Color, ...]] = deque(maxlen=_UNDO_STEPS)  # dessins d'avant chaque geste
@@ -199,6 +206,15 @@ class LightingPanel(QWidget):
         self.restore_box = TickBox("Rallumer à l'ouverture de l'application")
         self.restore_box.setChecked(self.state.restore)
         self.restore_box.toggled.connect(self._set_restore)
+        self.startup_box = TickBox("Lancer avec Windows")
+        self.startup_box.setEnabled(self._startup is not None)
+        self.startup_box.setToolTip(
+            "Le programme s'ouvre près de l'horloge, sans fenêtre, quand vous ouvrez votre session."
+            if self._startup
+            else "Possible seulement avec le programme RK GifBoard.exe, hors simulation."
+        )
+        self._show_startup()
+        self.startup_box.toggled.connect(self._set_startup)
 
         self.privacy_label = QLabel(
             "Vos touches servent seulement à placer l'onde. Rien n'est enregistré.", objectName="muted"
@@ -226,7 +242,12 @@ class LightingPanel(QWidget):
             (QLabel("Luminosité", objectName="muted"), brightness),
             (QLabel("Préréglages", objectName="muted"), presets),
         )
-        common.addWidget(self.restore_box, common.rowCount(), 1)
+        opening = QHBoxLayout()  # une seule ligne : la plus petite fenêtre n'en a pas une de plus
+        opening.setSpacing(20)
+        opening.addWidget(self.restore_box)
+        opening.addWidget(self.startup_box)
+        opening.addStretch()
+        common.addLayout(opening, common.rowCount(), 0, 1, 2)
         options = QVBoxLayout()
         options.setSpacing(8)
         options.addWidget(self.choices)
@@ -436,6 +457,20 @@ class LightingPanel(QWidget):
         self.state.restore = restore
         self._saver.start()
 
+    def _set_startup(self, wanted: bool) -> None:
+        try:
+            self._startup.set(wanted)
+        except OSError:
+            log.warning("Démarrage avec Windows non changé", exc_info=True)
+            self.startup_refused.emit()
+        self._show_startup()
+
+    def _show_startup(self) -> None:
+        """L'état réel : il peut aussi être changé dans les Paramètres de Windows."""
+        if self._startup:
+            with QSignalBlocker(self.startup_box):
+                self.startup_box.setChecked(self._startup.enabled())
+
     def _save(self) -> None:
         self._saver.stop()
         self._store.save(self.state)
@@ -598,6 +633,7 @@ class LightingPanel(QWidget):
         self.view.show_colors(render(self.settings(), self._phase.now(), self._ripples.current()))
 
     def showEvent(self, event):
+        self._show_startup()
         self._draw()
         self._preview.start()
 

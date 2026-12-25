@@ -39,6 +39,7 @@ from ..protocol.upload import estimate_seconds
 from ..providers import ProviderError
 from ..providers.download import fetch
 from ..settings import Settings
+from ..startup import Startup
 from .editor import EditorPanel
 from .gif_search import GifSearchPanel
 from .library_panel import LibraryPanel
@@ -54,6 +55,9 @@ from .upload_controller import UploadController
 log = logging.getLogger(__name__)
 
 _SESSION_END_S = 2.0
+# À l'ouverture de session, la barre des tâches peut arriver après le programme.
+_TRAY_WAIT_S = 30.0
+_TRAY_RETRY_MS = 500
 _LAST_AT_ONCE = 40_000_000  # octets : au-delà, le dernier envoi n'est rouvert que sur un clic
 
 _DONE = {
@@ -110,6 +114,7 @@ class MainWindow(QMainWindow):
         confirm: Callable[[str, str], bool] | None = None,
         ask_name: Callable[[str], str] | None = None,
         tray: Tray | None = None,  # None : fermer la fenêtre quitte toujours
+        startup: Startup | None = None,  # None : le démarrage de Windows ne peut pas être changé d'ici
     ):
         super().__init__()
         self.controller = controller
@@ -129,6 +134,7 @@ class MainWindow(QMainWindow):
             lighting.ripples,
             ask_name or partial(self._ask_text, "Enregistrer un préréglage", "Nom du préréglage", "Enregistrer"),
             self._confirm,
+            startup,
         )
         self.animation: Animation | None = None
         self.clip: Clip | None = None
@@ -184,6 +190,7 @@ class MainWindow(QMainWindow):
         controller.failed.connect(self._on_failed)
         self.lighting_panel.switched.connect(self._on_light_switched)
         self.lighting_panel.changed.connect(lighting.update)
+        self.lighting_panel.startup_refused.connect(lambda: self._say(messages.STARTUP_REFUSED, "bad"))
         lighting.state_changed.connect(self.lighting_panel.set_state)
         lighting.state_changed.connect(self._tell_light_error)
         lighting.keys_refused.connect(self.lighting_panel.set_keys_refused)
@@ -797,7 +804,20 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is yes
 
-    # --- Fermeture ---
+    # --- Ouverture et fermeture ---
+
+    def open_near_clock(self) -> None:
+        """À la place de `show`. Sans icône visible au bout d'un moment, la fenêtre s'affiche pour ne pas être perdue."""
+        self.winId()  # Windows n'annonce la fin de session qu'aux fenêtres créées, même jamais montrées
+        self._wait_for_tray(time.monotonic() + _TRAY_WAIT_S)
+
+    def _wait_for_tray(self, deadline: float) -> None:
+        if self._ended or self.isVisible() or (self.tray and self.tray.available()):
+            return
+        if self.tray is None or time.monotonic() >= deadline:
+            self.show()
+        else:
+            QTimer.singleShot(_TRAY_RETRY_MS, self, lambda: self._wait_for_tray(deadline))
 
     def show_front(self) -> None:
         """Rouvre la fenêtre cachée ou réduite, et la met devant les autres."""

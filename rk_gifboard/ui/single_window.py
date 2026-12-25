@@ -30,8 +30,16 @@ class SingleWindow(QObject):
         self._lock: SingleUse | None = None
         self._server: QLocalServer | None = None
 
-    def claim(self, file: str | None) -> bool:
-        """Faux si une autre fenêtre a répondu qu'elle se montre. Sans réponse en 2 secondes, on démarre quand même."""
+    def claim(self, file: str | None, quiet: bool = False) -> bool:
+        """Faux si une autre fenêtre a répondu qu'elle se montre. Sans réponse en 2 secondes, on démarre quand même.
+
+        `quiet` : faux aussitôt si une autre est là, sans lui demander de se montrer.
+        """
+        if quiet:
+            if not self._reserve():
+                return False
+            self._listen()
+            return True
         # Le dossier courant de l'autre programme n'est pas le nôtre.
         message = (os.path.abspath(file) if file else "").encode("utf-8", "replace") + b"\n"
         deadline = time.monotonic() + _ANSWER_S

@@ -12,6 +12,7 @@ from PySide6.QtCore import QLibraryInfo, Qt, QTranslator
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
+from .. import startup
 from ..history import UploadHistory
 from ..key_listener import KeyListener
 from ..library.store import LibraryStore
@@ -92,7 +93,17 @@ def create_window(simulation: bool, tray: Tray | None = None) -> MainWindow:
     history = UploadHistory(data_folder() / history_file)
     lighting_store = LightingStore(data_folder() / lighting_file)
     last_sent = LibraryStore(data_folder() / last_folder)
-    window = MainWindow(controller, history, settings, library, lighting, lighting_store, last_sent, tray=tray)
+    window = MainWindow(
+        controller,
+        history,
+        settings,
+        library,
+        lighting,
+        lighting_store,
+        last_sent,
+        tray=tray,
+        startup=None if simulation else startup.current(),
+    )
     if simulation:
         window.setWindowTitle("RK GifBoard (simulation, rien n'est envoyé)")
     return window
@@ -111,7 +122,9 @@ def _start_log(early: MemoryHandler) -> None:
     sys.excepthook = lambda *error: logging.critical("Erreur imprévue", exc_info=error)
 
 
-def main(simulation: bool = False, file: str | None = None) -> int:
+def main(simulation: bool = False, file: str | None = None, background: bool = False) -> int:
+    """`background` : près de l'horloge, sans fenêtre. Un fichier à ouvrir demande la fenêtre."""
+    background = background and not file
     app = QApplication(sys.argv[:1])
     app.setApplicationName("RK GifBoard")
     # Gardés en mémoire jusqu'à savoir si ce lancement a droit au journal.
@@ -119,7 +132,7 @@ def main(simulation: bool = False, file: str | None = None) -> int:
     logging.getLogger().addHandler(early)
     # Avant tout le reste : un second lancement ne touche ni aux réglages ni au clavier.
     single = SingleWindow("RK GifBoard simulation" if simulation else "RK GifBoard")
-    if not single.claim(file):
+    if not single.claim(file, quiet=background):
         return 0
     adopt_old_data()
     _start_log(early)
@@ -141,7 +154,10 @@ def main(simulation: bool = False, file: str | None = None) -> int:
     single.network_file_refused.connect(window.refuse_network_file)
     app.commitDataRequest.connect(window.end_session)
     window.resize(1140, 820)
-    window.show()
+    if background:
+        window.open_near_clock()
+    else:
+        window.show()
     if file:
         window.open_file(Path(file))
     return app.exec()

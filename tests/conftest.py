@@ -32,6 +32,18 @@ def no_real_keys(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_startup(monkeypatch):
+    """Aucun test ne doit lire ni changer les programmes lancés avec Windows."""
+    from rk_gifboard import startup
+
+    class Forbidden:
+        def __getattr__(self, name):
+            raise AssertionError("un test a tenté d'utiliser le vrai registre")
+
+    monkeypatch.setattr(startup, "winreg", Forbidden())
+
+
+@pytest.fixture(autouse=True)
 def no_real_credentials_or_network(monkeypatch):
     """Aucun test ne doit toucher au Gestionnaire d'identification ni à Internet."""
     import httpx

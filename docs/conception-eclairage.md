@@ -30,7 +30,8 @@ direct par le récepteur 2,4 GHz : voir [conception-eclairage-2.md](conception-e
 - **Version 3 :** superposition d'effets, peinture touche par touche, couleurs assorties à l'écran.
 - Modifier les effets ou réglages enregistrés dans le clavier (commandes `04`, `06` et `0A` du logiciel RK).
 - Animation en direct sans fil : voir « Sans fil ».
-- Démarrage automatique avec Windows.
+- Démarrage automatique avec Windows. Ajouté depuis à la demande de l'utilisateur : voir
+  [Lancement avec Windows](#lancement-avec-windows).
 
 Ce qui serait un échec même si les effets sont beaux : une frappe perturbée, un envoi de GIF cassé, un clavier bloqué
 sur une image, ou un PC ralenti.
@@ -135,6 +136,29 @@ personnalisé actuel, s'il existe, serait remplacé.
 - Relancer RK GifBoard quand il est caché rouvre la fenêtre existante, au lieu d'un second programme bloqué.
 - Une case « Rallumer à l'ouverture de l'application », décochée par défaut.
 
+### Lancement avec Windows
+
+Demandé par l'utilisateur le 2026-12-25. Les détails ci-dessous ont été choisis par le développeur.
+
+- **Une case « Lancer avec Windows »**, décochée par défaut, à côté de « Rallumer à l'ouverture de l'application » : les
+  deux vont ensemble. La fenêtre de réglages existante ne concerne que la recherche de GIF.
+- **Pour l'utilisateur actuel, sans droits administrateur :** valeur `RK GifBoard` de
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, avec le chemin entre guillemets et `--background`. Au-delà de
+  260 caractères, Windows ne la lancerait pas : la case refuse.
+- **La case montre l'état réel**, relu à chaque affichage de la page et jamais gardé par l'application. Un refus fait
+  dans le Gestionnaire des tâches ou les Paramètres (`StartupApproved\Run`, premier octet impair) la décoche. La cocher
+  efface ce refus, car c'est un nouveau choix de l'utilisateur. Ce format n'est pas documenté par Microsoft.
+- **Cette copie seulement :** si Windows lance un autre dossier, la case est décochée ; la cocher remplace l'ancien chemin.
+- **Programme construit seulement :** depuis les sources, le chemin serait celui du Python du projet. En simulation, rien
+  ne doit changer dans Windows. Dans ces deux cas la case est grisée et l'explique.
+- **Ouverture discrète :** pas de fenêtre, seulement l'icône. À l'ouverture de session, la barre des tâches peut arriver
+  après le programme : il l'attend 30 secondes, puis affiche la fenêtre pour ne jamais rester inaccessible.
+- **Fin de session :** la fenêtre est créée sans être montrée, sinon Windows ne préviendrait pas le programme.
+- **Déjà ouvert :** un lancement discret s'arrête sans montrer la fenêtre existante. Un lancement normal la montre.
+- **Éclairage :** il ne se rallume que si « Rallumer à l'ouverture de l'application » est cochée. Aucun envoi vers
+  l'écran ne part tout seul.
+- **Non vérifié :** une vraie ouverture de session Windows avec la case cochée.
+
 ## Règles de fonctionnement
 
 - **Rythme :** 25 images/s, avec au moins 18 ms de pause entre deux envois. En cas de retard, des images sont sautées,
@@ -171,6 +195,7 @@ personnalisé actuel, s'il existe, serait remplacé.
 | `ui/lighting_panel.py`, `ui/keyboard_view.py` | page et clavier dessiné |
 | `ui/lighting_controller.py` | lien entre l'interface et le moteur |
 | `ui/tray.py` | icône près de l'horloge |
+| `startup.py` | lancement avec Windows |
 | `ui/single_window.py` | un second lancement rouvre la fenêtre existante |
 
 - Les effets ne connaissent ni le clavier USB ni l'interface. Pour un même instant, ils donnent toujours le même résultat.

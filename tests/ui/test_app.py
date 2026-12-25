@@ -12,6 +12,7 @@ from rk_gifboard.protocol.packets import CMD_LIGHT
 from rk_gifboard.protocol.transport import FakeTransport, LatestTransport
 from rk_gifboard.ui import app
 from tests.ui.test_lighting_controller import FakeListener
+from tests.ui.test_lighting_panel import FakeStartup
 
 
 @pytest.fixture
@@ -121,6 +122,18 @@ def test_the_real_listener_is_given_to_the_light(local, qtbot, monkeypatch, simu
         qtbot.waitUntil(lambda: window.lighting_panel.status.text() == messages.LIGHTING["absent"])
     window.close()
     assert listener.starts == simulation and not listener.listening
+
+
+@pytest.mark.parametrize("simulation", [True, False])
+def test_simulation_never_touches_the_windows_startup(local, qtbot, monkeypatch, simulation):
+    ours = FakeStartup(on=True)
+    monkeypatch.setattr(app.startup, "current", lambda: ours)
+    monkeypatch.setattr(app, "list_devices", lambda: [])
+    window = app.create_window(simulation)
+    qtbot.addWidget(window)
+    window.lighting_panel.startup_box.click()
+    assert ours.asked == ([] if simulation else [False])
+    assert window.lighting_panel.startup_box.isEnabled() is not simulation
 
 
 S98 = discovery.DeviceInfo(b"s98", 0x0241, 0x7017, 0xFF02, 0x0002, 520, 8)

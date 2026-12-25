@@ -93,6 +93,17 @@ With « Réactif », a wave starts from each key you strike. Choose its colours 
 
 Tick « Rallumer à l'ouverture de l'application » (Turn on again when the application opens) to start the light as soon as you open the program. It is not ticked at first.
 
+### Start with Windows
+
+Tick « Lancer avec Windows » (Start with Windows), at the bottom of the **Éclairage** page. It is not ticked at first.
+
+- When you sign in to Windows, RK GifBoard opens near the clock, without a window. Click its icon to open it. If the icon cannot be shown, the window opens after 30 seconds at most.
+- To get your lights back too, also tick « Rallumer à l'ouverture de l'application ». Otherwise they stay off until you turn them on.
+- Nothing is ever sent to the keyboard's screen at startup.
+- It applies only to your Windows account and needs no administrator rights. Untick the box to remove it. You can also turn it off in Windows, under Settings > Apps > Startup: the box follows.
+- If you move the `RK GifBoard` folder or install a new version in another folder, tick the box again.
+- The box works only in `RK GifBoard.exe`, not from source or in simulation.
+
 ### Without the cable
 
 Without a USB cable, the light goes through the keyboard's **2.4 GHz receiver** by itself, and returns to the cable as soon as you plug it in. The page says so. Bluetooth is not supported.
@@ -148,7 +159,7 @@ Nothing is saved in the keyboard: a few seconds after you turn the light off or 
 - USB cable or 2.4 GHz receiver, and only while RK GifBoard is running and the RK software is closed.
 - With the cable, only the keyboard version tried so far (7017) is animated. Without it, the program only checks that the keyboard is an S98.
 - The lights do not react to music.
-- RK GifBoard does not start with Windows: open it yourself.
+- After you turn on the PC, the lights start only once you have signed in, if you ticked both boxes (see "Start with Windows").
 
 ## Where is my data?
 
@@ -169,7 +180,7 @@ After installing from source:
 - `pre_commit` checks code style and security with Ruff, and looks for secrets with detect-secrets. `python -m pre_commit install` runs it on every commit.
 - GitHub Actions repeats these checks and the tests on every push to `main` and every pull request.
 - Once a month, GitHub Actions also looks for known vulnerabilities in the dependencies with pip-audit.
-- `python -m rk_gifboard` opens the window; `--simulation` uses a fake keyboard and sends nothing.
+- `python -m rk_gifboard` opens the window; `--simulation` uses a fake keyboard and sends nothing. Add `--background` to start near the clock, without a window.
 - `python -m rk_gifboard status` shows the keyboard's status without sending anything.
 - `python -m rk_gifboard send-test` simulates sending a test image; `--real` actually sends it, after confirmation.
 - The tests never use the real keyboard.

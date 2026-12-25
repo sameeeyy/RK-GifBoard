@@ -263,7 +263,9 @@ def watched(simulation, tray):
     return window
 
 app.create_window = watched
-code = app.main(simulation=True, file=sys.argv[2] if len(sys.argv) > 2 else None)
+background = "--background" in sys.argv
+files = [a for a in sys.argv[2:] if a != "--background"]
+code = app.main(simulation=True, file=files[0] if files else None, background=background)
 say("fils", [t.name for t in threading.enumerate() if t.name in ("eclairage", "envoi")])
 sys.exit(code)
 """
@@ -315,6 +317,28 @@ def test_two_real_launches(launch, tmp_path):
     assert list((tmp_path / "deux").iterdir()) == []  # ni réglage ni journal
     assert first.wait(60) == 0
     assert first.stdout.read().splitlines() == ["fichier a.gif", "montrée True", "fils []"]
+
+
+_START_NEAR_CLOCK = """
+app.Tray.available = lambda self: True
+
+def prepare(window):
+    opened = window.open_again
+    window.open_again = lambda file="": (opened(file), say("montrée", window.isVisible()), window.quit())
+    QTimer.singleShot(300, lambda: say("visible", window.isVisible(), window.lighting_panel.is_on()))
+"""
+
+
+def test_real_launch_near_the_clock(launch):
+    """Sans fenêtre ni éclairage non demandé. Un second lancement discret ne montre rien, un lancement normal si."""
+    first = launch("un", _START_NEAR_CLOCK, "--background")
+    assert first.stdout.readline().strip() == "visible False False"
+    second = launch("deux", "", "--background")
+    assert second.wait(60) == 0 and "ouverte" not in second.stdout.read()
+    third = launch("trois", "")
+    assert third.wait(60) == 0
+    assert first.wait(60) == 0
+    assert first.stdout.read().splitlines() == ["montrée True", "fils []"]
 
 
 _TELL_THEN_QUIT = """
