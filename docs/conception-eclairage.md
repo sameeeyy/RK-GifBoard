@@ -157,7 +157,7 @@ Demandé par l'utilisateur le 2026-12-25. Les détails ci-dessous ont été choi
 - **Déjà ouvert :** un lancement discret s'arrête sans montrer la fenêtre existante. Un lancement normal la montre.
 - **Éclairage :** il ne se rallume que si « Rallumer à l'ouverture de l'application » est cochée. Aucun envoi vers
   l'écran ne part tout seul.
-- **Non vérifié :** une vraie ouverture de session Windows avec la case cochée.
+- **Essai réel :** lancement avec Windows testé par l'utilisateur le 2026-12-25.
 
 ## Règles de fonctionnement
 
