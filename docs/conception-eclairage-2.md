@@ -16,8 +16,7 @@ garder tout cela sans câble.
 
 - Musique : prévue après le réactif.
 - Enregistrer un éclairage dans le clavier (commandes `04`, `06`, `0A`) : proposé, pas demandé.
-- Bluetooth : le logiciel RK contient un chemin pour des claviers Bluetooth (`PID FA07`, mêmes paquets que le récepteur).
-  Rien ne montre encore que le S98 s'en sert : à étudier à part.
+- Bluetooth : étudié le 2026-12-24, sans intérêt pour l'écran ni les lumières. Voir « Bluetooth » plus bas.
 - Envoi de GIF sans fil : l'écran demande toujours le câble.
 
 Ce qui serait un échec : une frappe ralentie ou enregistrée, une batterie vidée par un clavier oublié allumé, ou un
@@ -113,6 +112,27 @@ l'horloge, avec une case pour le désactiver. **Le S98 ne transmet pas sa batter
 
 Aucun pourcentage ne sera estimé : un chiffre inventé serait pire que rien. L'alerte redeviendrait possible si une mise à
 jour du clavier ou du logiciel RK ajoutait cette lecture. Le niveau reste visible sur l'écran du clavier.
+
+## 6. Bluetooth : étudié, rien de construit
+
+Étude du 2026-12-24, sans aucun envoi au clavier : logiciel RK 1.0.6.8 lu sans être lancé, et informations gardées par
+Windows depuis une ancienne connexion.
+
+| Constat | Origine |
+|---|---|
+| Le S98 s'annonce `RK-S98RGB`, identifiants `046D:B35A` (ceux de Logitech), fabricant `sinowealth_ltd.` | gardé par Windows |
+| Bluetooth basse consommation, version 4.0 (`LmpVersion` 6) | gardé par Windows |
+| Services : clavier (`1812`), batterie (`180F`, lecture et annonce), informations (`180A`), et un service privé `F200` avec une seule valeur `F202`, en lecture et écriture | gardé par Windows |
+| Un niveau de batterie de 100 % a été enregistré ; date et exactitude inconnues | gardé par Windows |
+| Le logiciel RK ne cherche en Bluetooth que `PID FA07` (`0x415D30`), absent ici, et `Cfg.ini` contient `DisableBT=1` | déduit |
+
+- **Batterie :** seule piste sérieuse, mais uniquement quand le clavier est en mode Bluetooth. À confirmer en comparant
+  le niveau affiché par Windows à celui de l'écran du clavier.
+- **Écran :** aucun canal connu. Même s'il existait, l'attente des accusés (44 ms × 215 paquets, soit 9,4 s par image)
+  resterait. Au débit théorique du Bluetooth 4.0 (192 kbit/s), une image prendrait environ 14 s, contre 13 s par câble.
+  Les limites de 60 images et 180 ms ne dépendent pas de la liaison.
+- **Lumières :** aucun canal connu. Le rôle de `F202` est inconnu ; il pourrait servir à la mise à jour du firmware. Ne
+  rien y écrire.
 
 ## Approches
 
